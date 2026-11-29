@@ -120,9 +120,13 @@ describe('createChartAnnotations', () => {
       } as TimelineStatus,
       0
     );
-    const contents = annotations.map((a) => (a.label as { content: string }).content);
-    expect(contents).toContain('setMaxDischargeRateW: 4000W');
-    expect(contents).toContain('setMaxChargeRateW: -3000W');
+    const lines = annotations.map((a) => ({
+      value: a.value,
+      content: (a.label as { content: string }).content,
+    }));
+    // Import positive (matching the runner's timeline): discharge max below zero, charge max above
+    expect(lines).toContainEqual({ value: -4000, content: 'setMaxDischargeRateW: -4000W' });
+    expect(lines).toContainEqual({ value: 3000, content: 'setMaxChargeRateW: 3000W' });
   });
 });
 
