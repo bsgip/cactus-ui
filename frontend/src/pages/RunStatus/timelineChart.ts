@@ -192,6 +192,8 @@ export function createChartAnnotations(
   const lowerMaxW = timeline?.lower_max_w ?? timeline?.set_max_w ?? null;
   const lowerMaxLabel = timeline?.lower_max_w != null ? timeline.lower_max_label : 'setMaxW';
 
+  // The runner's timeline is import positive: the export/discharge max is negative and the
+  // import/charge max is positive
   if (upperMaxW != null) {
     annotations.push({
       type: 'line',
@@ -199,10 +201,10 @@ export function createChartAnnotations(
       borderWidth: 3,
       borderDash: [5, 5],
       scaleID: 'y',
-      value: upperMaxW,
+      value: -upperMaxW,
       label: {
         display: true,
-        content: `${upperMaxLabel ?? 'Device max'}: ${upperMaxW}W`,
+        content: `${upperMaxLabel ?? 'Device max'}: -${upperMaxW}W`,
         position: 'end',
       },
     });
@@ -214,10 +216,10 @@ export function createChartAnnotations(
       borderWidth: 3,
       borderDash: [5, 5],
       scaleID: 'y',
-      value: -lowerMaxW,
+      value: lowerMaxW,
       label: {
         display: true,
-        content: `${lowerMaxLabel ?? 'Device max'}: -${lowerMaxW}W`,
+        content: `${lowerMaxLabel ?? 'Device max'}: ${lowerMaxW}W`,
         position: 'end',
       },
     });
