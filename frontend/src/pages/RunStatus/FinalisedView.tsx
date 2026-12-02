@@ -46,6 +46,7 @@ export function FinalisedView({
 }: Props) {
   
   const runStatus = run?.status ?? null;
+  const runLabel = run?.is_sandbox ? 'Sandbox Run' : 'Run';
   const runHasArtifacts = run?.has_artifacts ?? null;
   const isImmediateStart = run?.immediate_start ?? false;
 
@@ -65,7 +66,7 @@ export function FinalisedView({
       {runStatus === 'skipped' && (
         <>
           <Heading as="h2" size="6">
-            Run {runId} [Skipped]
+            {runLabel} {runId} [Skipped]
           </Heading>
           <AlertBox color="gray">
             <Text as="p">This run was skipped as part of a playlist and was never executed.</Text>
@@ -77,7 +78,7 @@ export function FinalisedView({
       {runStatus != null && runStatus !== 'skipped' && (
         <>
           <Heading as="h2" size="6">
-            Run {runId} [Finalised]
+            {runLabel} {runId} [Finalised]
           </Heading>
           <RunActionsPanel
             runId={runId}

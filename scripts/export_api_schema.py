@@ -38,6 +38,7 @@ from cactus_ui.api_models import (
     ReleaseNotesResponse,
     RunActionResponse,
     RunStatusShell,
+    SandboxActionSchemasResponse,
     SessionResponse,
     UpdatePlaylistResponse,
 )
@@ -68,6 +69,7 @@ RESPONSE_TYPES = [
     ProceedResponse,
     UpdatePlaylistResponse,
     RunTestProcedureResponse,
+    SandboxActionSchemasResponse,
     ManualActionSchema,
     ManualAction,
 ]

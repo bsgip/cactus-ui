@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlencode
 
 import cactus_schema.orchestrator as schema
+import cactus_schema.runner as runner_schema
 from authlib.integrations.flask_client import OAuth
 from cactus_schema.orchestrator.compliance import fetch_compliance_classes
 from dotenv import find_dotenv, load_dotenv
@@ -50,6 +51,7 @@ from cactus_ui.api_models import (
     RunsPerWeekGranularity,
     RunStatusResponse,
     RunStatusShell,
+    SandboxActionSchemasResponse,
     SessionResponse,
     UpdatePlaylistResponse,
     UserConfig,
@@ -1402,6 +1404,38 @@ def api_run_request_details(access_token: str, run_id: str, request_id: int) -> 
     if request_data is None:
         return jsonify({"error": "Request details not found"}), HTTPStatus.NOT_FOUND
     return Response(response=request_data, status=HTTPStatus.OK, mimetype="application/json")
+
+
+@app.route("/api/sandbox/action_schemas", methods=["GET"])
+@api_login_required
+def api_sandbox_action_schemas(access_token: str) -> Response | tuple[Response, int]:
+    """The manual actions (and their parameter schemas) that can be executed against a sandbox run."""
+    action_schemas = orchestrator.fetch_sandbox_action_schemas(access_token)
+    if action_schemas is None:
+        return jsonify({"error": "Unable to fetch the available sandbox actions."}), HTTPStatus.BAD_GATEWAY
+    return jsonify(SandboxActionSchemasResponse(action_schemas=action_schemas).to_dict())
+
+
+@app.route("/api/runs/<int:run_id>/sandbox_action", methods=["POST"])
+@api_login_required
+def api_send_sandbox_action(access_token: str, run_id: int) -> Response | tuple[Response, int]:
+    """Executes a manual action ({action_id, parameters} - a ManualAction) against a sandbox run."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Expected a JSON object body."}), HTTPStatus.BAD_REQUEST
+    action_id = body.get("action_id")
+    parameters = body.get("parameters", {})
+    if not isinstance(action_id, str) or not action_id:
+        return jsonify({"error": "No action selected."}), HTTPStatus.BAD_REQUEST
+    if not isinstance(parameters, dict):
+        return jsonify({"error": "Action parameters must be an object."}), HTTPStatus.BAD_REQUEST
+
+    result = orchestrator.send_sandbox_action(
+        access_token, str(run_id), runner_schema.ManualAction(action_id=action_id, parameters=parameters)
+    )
+    if not result.success:
+        return jsonify({"error": result.error_message}), HTTPStatus.BAD_REQUEST
+    return Response(status=HTTPStatus.NO_CONTENT)
 
 
 @app.route("/api/runs/<int:run_id>/proceed", methods=["POST"])

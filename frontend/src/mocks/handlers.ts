@@ -19,6 +19,8 @@ import runStatusRunnerFixture from '../../fixtures/run_status_runner.json';
 import runStatusShellFixture from '../../fixtures/run_status_shell.json';
 import runStatusShellFinalisedFixture from '../../fixtures/run_status_shell_finalised.json';
 import runStatusShellPlaylistFixture from '../../fixtures/run_status_shell_playlist.json';
+import runStatusShellSandboxFixture from '../../fixtures/run_status_shell_sandbox.json';
+import sandboxActionSchemasFixture from '../../fixtures/sandbox_action_schemas.json';
 import sessionFixture from '../../fixtures/session.json';
 import sessionAdminFixture from '../../fixtures/session_admin.json';
 import {
@@ -34,6 +36,7 @@ const session = import.meta.env.VITE_MOCK_ADMIN === 'true' ? sessionAdminFixture
 const runStatusShellById: Record<number, unknown> = {
   [runStatusShellFinalisedFixture.run.run_id]: runStatusShellFinalisedFixture,
   [runStatusShellPlaylistFixture.run.run_id]: runStatusShellPlaylistFixture,
+  [runStatusShellSandboxFixture.run.run_id]: runStatusShellSandboxFixture,
 };
 const runStatusShellForId = (runId: number) => runStatusShellById[runId] ?? runStatusShellFixture;
 
@@ -158,6 +161,10 @@ export const handlers = [
     )
   ),
   http.get('/api/run/:runId/status', () => HttpResponse.json(runStatusRunnerFixture)),
+
+  // ---- Sandbox ----
+  http.get('/api/sandbox/action_schemas', () => HttpResponse.json(sandboxActionSchemasFixture)),
+  http.post('/api/runs/:runId/sandbox_action', () => new HttpResponse(null, { status: 204 })),
   http.get('/api/run/:runId/requests/:requestId', () =>
     HttpResponse.json(runRequestDetailsFixture)
   ),

@@ -1,0 +1,87 @@
+/* Pinned to the left edge, below the nav bar, above page content. */
+.toolbar {
+  position: fixed;
+  left: 0;
+  top: 140px;
+  z-index: 10;
+}
+
+.collapsedTab {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-1);
+  width: 36px;
+  cursor: pointer;
+  color: var(--accent-11);
+  background: var(--accent-3);
+  border: 1px solid var(--accent-6);
+  border-left: none;
+  border-radius: 0 var(--radius-3) var(--radius-3) 0;
+  box-shadow: var(--shadow-2);
+}
+
+/* Until the toolbar is first opened, the tab pulses so its presence isn't missed. */
+.attention {
+  animation: attentionPulse 2s ease-in-out infinite;
+}
+
+@keyframes attentionPulse {
+  0%,
+  100% {
+    box-shadow:
+      var(--shadow-2),
+      0 0 0 0 var(--accent-a8);
+  }
+  50% {
+    box-shadow:
+      var(--shadow-2),
+      0 0 12px 4px var(--accent-a8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attention {
+    animation: none;
+    box-shadow:
+      var(--shadow-2),
+      0 0 8px 2px var(--accent-a8);
+  }
+}
+
+.collapsedTab:hover {
+  background: var(--accent-4);
+}
+
+.collapsedTab:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+.verticalLabel {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: var(--font-size-2);
+  font-weight: var(--font-weight-medium);
+}
+
+.panel {
+  width: 280px;
+  background: var(--color-panel-solid);
+  border: 1px solid var(--gray-a6);
+  border-left: none;
+  border-radius: 0 var(--radius-4) var(--radius-4) 0;
+  box-shadow: var(--shadow-4);
+}
+
+/* Full-width, left-aligned list rows (ghost buttons are compact/centred by default). */
+.actionButton {
+  width: 100%;
+  justify-content: space-between;
+  margin: 0;
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+}

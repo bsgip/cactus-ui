@@ -2587,6 +2587,21 @@
       ],
       "type": "string"
     },
+    "SandboxActionSchemasResponse": {
+      "description": "GET /api/sandbox/action_schemas \u2014 every manual action (and its parameters) a sandbox run supports.",
+      "properties": {
+        "action_schemas": {
+          "items": {
+            "$ref": "#/$defs/ManualActionSchema"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action_schemas"
+      ],
+      "type": "object"
+    },
     "SessionResponse": {
       "description": "Session/global context for the SPA (GET /api/session).",
       "properties": {

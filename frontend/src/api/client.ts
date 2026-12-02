@@ -108,5 +108,10 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     throw new ApiError(response.status, message, body);
   }
 
+  // No Content (eg: an action endpoint with nothing to report) - there's no body to parse.
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return (await response.json()) as T;
 }

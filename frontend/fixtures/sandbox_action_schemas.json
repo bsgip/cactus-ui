@@ -1,0 +1,83 @@
+{
+  "action_schemas": [
+    {
+      "action_id": "create-der-control",
+      "parameter_schema": {
+        "start": {
+          "parameter_type": "datetime",
+          "is_mandatory": true,
+          "is_list": false
+        },
+        "duration_seconds": {
+          "parameter_type": "number",
+          "is_mandatory": true,
+          "is_list": false
+        },
+        "opModExpLimW": {
+          "parameter_type": "number",
+          "is_mandatory": false,
+          "is_list": false
+        },
+        "opModConnect": {
+          "parameter_type": "boolean",
+          "is_mandatory": false,
+          "is_list": false
+        },
+        "tag": {
+          "parameter_type": "string",
+          "is_mandatory": false,
+          "is_list": false
+        }
+      }
+    },
+    {
+      "action_id": "enable-steps",
+      "parameter_schema": {
+        "steps": {
+          "parameter_type": "string",
+          "is_mandatory": true,
+          "is_list": true
+        }
+      }
+    },
+    {
+      "action_id": "set-comms-rate",
+      "parameter_schema": {
+        "dcap_poll_seconds": {
+          "parameter_type": "number",
+          "is_mandatory": false,
+          "is_list": false
+        },
+        "edev_list_poll_seconds": {
+          "parameter_type": "number",
+          "is_mandatory": false,
+          "is_list": false
+        }
+      }
+    },
+    {
+      "action_id": "cancel-active-der-controls",
+      "parameter_schema": {}
+    },
+    {
+      "action_id": "set-default-der-control",
+      "parameter_schema": {
+        "derp_id": {
+          "parameter_type": "number",
+          "is_mandatory": false,
+          "is_list": false
+        },
+        "opModEnergize": {
+          "parameter_type": "boolean",
+          "is_mandatory": true,
+          "is_list": false
+        },
+        "opModExpLimW": {
+          "parameter_type": "number",
+          "is_mandatory": false,
+          "is_list": false
+        }
+      }
+    }
+  ]
+}

@@ -29,6 +29,7 @@ from cactus_ui.api_models import (
     ProcedureYamlResponse,
     ReleaseNotesResponse,
     RunStatusShell,
+    SandboxActionSchemasResponse,
     SessionResponse,
 )
 
@@ -56,6 +57,8 @@ FIXTURE_MODELS = [
     ("run_status_shell.json", RunStatusShell),
     ("run_status_shell_finalised.json", RunStatusShell),
     ("run_status_shell_playlist.json", RunStatusShell),
+    ("run_status_shell_sandbox.json", RunStatusShell),
+    ("sandbox_action_schemas.json", SandboxActionSchemasResponse),
     ("run_status_runner.json", RunnerStatus),
     ("run_status_runner_initialised.json", RunnerStatus),
     ("run_request_details.json", RequestData),

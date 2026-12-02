@@ -695,6 +695,12 @@ export interface TimelineDataStreamEntry {
   stepped: boolean;
 }
 /**
+ * GET /api/sandbox/action_schemas — every manual action (and its parameters) a sandbox run supports.
+ */
+export interface SandboxActionSchemasResponse {
+  action_schemas: ManualActionSchema[];
+}
+/**
  * Session/global context for the SPA (GET /api/session).
  */
 export interface SessionResponse {

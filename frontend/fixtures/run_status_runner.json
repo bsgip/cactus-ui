@@ -199,7 +199,7 @@
   "timestamp_finished": null,
   "manual_action_history": [
     {
-      "action": { "action_id": "set-max-w", "parameters": { "value": 4000 } },
+      "action": { "action_id": "create-der-control", "parameters": { "duration_seconds": 900, "start": "2024-02-03T04:05:06Z" } },
       "executed_at": "2026-06-17T05:01:00+00:00",
       "error": null
     }
