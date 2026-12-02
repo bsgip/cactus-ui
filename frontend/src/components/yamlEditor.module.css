@@ -1,0 +1,67 @@
+/* The highlighted <pre> and the transparent <textarea> must share identical text metrics so the
+   caret and selection line up with the coloured text underneath. */
+.editor {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--gray-a7);
+  border-radius: var(--radius-2);
+  background: #f3f3f3; /* matches the highlight.js default theme */
+  overflow: hidden;
+}
+
+.editor:focus-within {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+.highlight,
+.input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-2);
+  line-height: 1.5;
+  letter-spacing: normal;
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  box-sizing: border-box;
+}
+
+.highlight {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* highlight.js's theme pads/backgrounds .hljs itself - the container handles both here. */
+.highlight :global(.hljs) {
+  /* Extra room for the textarea's scrollbars, so the <pre> can scroll as far as the textarea.
+     (Padding on the <pre> itself isn't counted in its horizontal scroll range.) */
+  padding: 0 20px 20px 0;
+  background: transparent;
+  font: inherit;
+  /* The theme makes code.hljs its own horizontal scroller; the <pre> must be the one that scrolls
+     (it's what follows the textarea's scrollLeft). */
+  display: inline-block;
+  min-width: 100%;
+  overflow: visible;
+}
+
+.input {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--gray-12);
+  outline: none;
+}
+
+.input::selection {
+  background: var(--accent-a5);
+  color: transparent;
+}

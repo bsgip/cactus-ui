@@ -54,6 +54,18 @@ export function initRun(runGroupId: number, testProcedureId: string): Promise<Ru
   });
 }
 
+// Initialises a sandbox run (not valid for compliance) from a custom test procedure definition.
+export function initSandboxRun(
+  runGroupId: number,
+  sandboxYaml: string
+): Promise<RunActionResponse> {
+  return apiFetch(`/api/group/${runGroupId}/runs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sandbox_yaml: sandboxYaml }),
+  });
+}
+
 export function startRun(runId: number): Promise<RunActionResponse> {
   return apiFetch(`/api/runs/${runId}/start`, { method: 'POST' });
 }

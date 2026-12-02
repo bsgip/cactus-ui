@@ -22,6 +22,21 @@ afterAll(() => server.close());
 const { getComputedStyle } = window;
 window.getComputedStyle = (elt) => getComputedStyle(elt);
 window.HTMLElement.prototype.scrollIntoView = () => {};
+// Radix Select drives its trigger via pointer capture, which jsdom doesn't implement.
+window.HTMLElement.prototype.hasPointerCapture = () => false;
+window.HTMLElement.prototype.releasePointerCapture = () => {};
+
+// jsdom's Blob/File lack .text() (present in all supported browsers); used for YAML uploads.
+if (!Blob.prototype.text) {
+  Blob.prototype.text = function (this: Blob) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error ?? new Error('Unable to read blob'));
+      reader.readAsText(this);
+    });
+  };
+}
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

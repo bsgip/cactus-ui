@@ -91,6 +91,8 @@ class InitialiseRunFailureType(IntEnum):
 class InitRunResult:
     response: orchestrator.InitRunResponse | None  # The parsed response (or None for failure)
     failure_type: InitialiseRunFailureType
+    # For an UNKNOWN_FAILURE where the orchestrator rejected the request (4xx) - its explanation (if any)
+    error_detail: str | None = None
 
 
 def generate_headers(access_token: str) -> dict[str, Any]:
@@ -381,33 +383,24 @@ def unassign_run_group_certificate(access_token: str, run_group_id: int) -> orch
     return _parse_run_group_response(response)
 
 
-def init_run(access_token: str, run_group_id: int, test_procedure_id: str) -> InitRunResult:
-    """Creates a new test run underneath run_group_id, initialised with the specified test_procedure_id"""
+def _read_client_error_detail(response: requests.Response | None) -> str | None:
+    """For a 4xx response - the orchestrator's explanation of why the request was rejected (FastAPI JSON "detail" or a
+    plaintext body). None for anything else (5xx bodies are not shown to users)."""
+    if response is None or not (400 <= response.status_code < 500):
+        return None
+    detail = try_read_error_detail(response, "")
+    if detail:
+        return detail
+    content_type = response.headers.get("Content-Type", "")
+    if content_type.startswith("text/plain") and response.text:
+        return response.text.strip() or None
+    return None
+
+
+def _init_run_group_runs(access_token: str, run_group_id: int, request_body: dict[str, Any]) -> InitRunResult:
+    """POSTs request_body (an InitRunRequest) to create new run(s) underneath run_group_id - the common
+    implementation behind init_run / init_playlist / init_sandbox_run."""
     uri = generate_uri(orchestrator.uri.RunGroupRunList.format(run_group_id=run_group_id))
-    response = safe_request(
-        "POST",
-        uri,
-        generate_headers(access_token),
-        CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_SPAWN,
-        json={"test_procedure_id": test_procedure_id},
-    )
-
-    failure_type = _determine_run_failure_type(response)
-    parsed: orchestrator.InitRunResponse | None = None
-    if failure_type == InitialiseRunFailureType.NO_FAILURE and response is not None:
-        parsed = orchestrator.InitRunResponse.from_dict(response.json())
-
-    return InitRunResult(response=parsed, failure_type=failure_type)
-
-
-def init_playlist(
-    access_token: str, run_group_id: int, test_procedure_ids: list[str], start_index: int = 0
-) -> InitRunResult:
-    """Creates a playlist of test runs underneath run_group_id, optionally starting from a specific index"""
-    uri = generate_uri(orchestrator.uri.RunGroupRunList.format(run_group_id=run_group_id))
-    request_body: dict = {"test_procedure_ids": test_procedure_ids}
-    if start_index > 0:
-        request_body["start_index"] = start_index
     response = safe_request(
         "POST",
         uri,
@@ -417,11 +410,41 @@ def init_playlist(
     )
 
     failure_type = _determine_run_failure_type(response)
-    parsed: orchestrator.InitRunResponse | None = None
     if failure_type == InitialiseRunFailureType.NO_FAILURE and response is not None:
-        parsed = orchestrator.InitRunResponse.from_dict(response.json())
+        return InitRunResult(
+            response=orchestrator.InitRunResponse.from_dict(response.json()), failure_type=failure_type
+        )
 
-    return InitRunResult(response=parsed, failure_type=failure_type)
+    # Expired certs / static URI conflicts have their own (UI specific) messaging
+    error_detail = (
+        _read_client_error_detail(response) if failure_type == InitialiseRunFailureType.UNKNOWN_FAILURE else None
+    )
+    return InitRunResult(response=None, failure_type=failure_type, error_detail=error_detail)
+
+
+def init_run(access_token: str, run_group_id: int, test_procedure_id: str) -> InitRunResult:
+    """Creates a new test run underneath run_group_id, initialised with the specified test_procedure_id"""
+    return _init_run_group_runs(
+        access_token, run_group_id, orchestrator.InitRunRequest(test_procedure_id=test_procedure_id).to_dict()
+    )
+
+
+def init_playlist(
+    access_token: str, run_group_id: int, test_procedure_ids: list[str], start_index: int = 0
+) -> InitRunResult:
+    """Creates a playlist of test runs underneath run_group_id, optionally starting from a specific index"""
+    request_body: dict[str, Any] = orchestrator.InitRunRequest(test_procedure_ids=test_procedure_ids).to_dict()
+    if start_index > 0:
+        request_body["start_index"] = start_index
+    return _init_run_group_runs(access_token, run_group_id, request_body)
+
+
+def init_sandbox_run(access_token: str, run_group_id: int, sandbox_yaml: str) -> InitRunResult:
+    """Creates a new sandbox test run underneath run_group_id, using the (user supplied) test procedure sandbox_yaml.
+    Sandbox runs aren't valid for compliance but support sandbox (manual) actions."""
+    return _init_run_group_runs(
+        access_token, run_group_id, orchestrator.InitRunRequest(sandbox_yaml=sandbox_yaml).to_dict()
+    )
 
 
 def start_run(access_token: str, run_id: str) -> StartResult:

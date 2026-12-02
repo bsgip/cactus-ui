@@ -133,6 +133,7 @@ describe('runs page', () => {
     const downloadButtons = await screen.findAllByRole('link', { name: 'Download' });
     expect(downloadButtons[0]).toHaveAttribute('href', '/admin/run/120/artifact');
     expect(screen.getByRole('button', { name: 'New Test Run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Custom Test / Sandbox' })).toBeDisabled();
   });
 
   it('shows the empty state when no runs are returned', async () => {

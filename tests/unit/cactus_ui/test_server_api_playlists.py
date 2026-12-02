@@ -194,6 +194,25 @@ def test_api_init_playlist_failures(client, monkeypatch, failure_type, status, e
     assert response.get_json() == {"error": error}
 
 
+def test_api_init_playlist_failure_error_detail(client, monkeypatch):
+    """When the orchestrator explains why it rejected a playlist - that explanation is passed on"""
+    login(client)
+    monkeypatch.setattr(
+        server.orchestrator,
+        "init_playlist",
+        lambda access_token, run_group_id, procedures, start_index=0: InitRunResult(
+            response=None,
+            failure_type=InitialiseRunFailureType.UNKNOWN_FAILURE,
+            error_detail="start_index out of range",
+        ),
+    )
+
+    response = client.post("/api/group/1/playlist", json={"procedures": ["ALL-01"]})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {"error": "start_index out of range"}
+
+
 # GET /api/group/<id>/playlist_sessions
 
 

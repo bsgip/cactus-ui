@@ -290,3 +290,93 @@ def test_send_sandbox_action_error(monkeypatch, response, expected_error):
     assert ui_orchestrator.send_sandbox_action(
         "token", "7", runner.ManualAction(action_id="a", parameters={})
     ) == ui_orchestrator.ActionResult(False, expected_error)
+
+
+# Each of the init functions -> the request body they must send (to POST /run_group/{id}/run)
+INIT_CALLS = [
+    (lambda: ui_orchestrator.init_run("token", 4, "ALL-01"), {"test_procedure_id": "ALL-01"}),
+    (
+        lambda: ui_orchestrator.init_playlist("token", 4, ["ALL-01", "ALL-02"]),
+        {"test_procedure_ids": ["ALL-01", "ALL-02"]},
+    ),
+    (
+        lambda: ui_orchestrator.init_playlist("token", 4, ["ALL-01", "ALL-02"], start_index=1),
+        {"test_procedure_ids": ["ALL-01", "ALL-02"], "start_index": 1},
+    ),
+    (
+        lambda: ui_orchestrator.init_sandbox_run("token", 4, "Description: abc\n"),
+        # Only sandbox_yaml may be set for a sandbox run
+        {
+            "test_procedure_id": None,
+            "test_procedure_ids": None,
+            "start_index": None,
+            "sandbox_yaml": "Description: abc\n",
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize("init_call, expected_body", INIT_CALLS)
+def test_init_runs_success(monkeypatch, init_call, expected_body):
+    calls = []
+    body = generate_class_instance(orchestrator.InitRunResponse, seed=3, run_id=88).to_dict()
+    monkeypatch.setattr(
+        ui_orchestrator,
+        "safe_request",
+        lambda method, url, headers, timeout, json=None: (
+            calls.append((method, url, timeout, json)) or FakeResponse(201, body)
+        ),
+    )
+
+    result = init_call()
+
+    assert result == ui_orchestrator.InitRunResult(
+        response=orchestrator.InitRunResponse.from_dict(body),
+        failure_type=ui_orchestrator.InitialiseRunFailureType.NO_FAILURE,
+        error_detail=None,
+    )
+
+    # We should have a single call - the body should be equivalent (when parsed into a InitRunRequest)
+    assert len(calls) == 1
+    assert calls[0][0:3] == (
+        "POST",
+        ui_orchestrator.generate_uri("/run_group/4/run"),
+        ui_orchestrator.CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_SPAWN,
+    )
+    assert orchestrator.InitRunRequest.from_dict(calls[0][3]) == orchestrator.InitRunRequest.from_dict(expected_body)
+
+
+class FakePlainTextResponse(FakeResponse):
+    def __init__(self, status_code: int, text: str):
+        super().__init__(status_code, headers={"Content-Type": "text/plain; charset=utf-8"})
+        self.text = text
+
+
+@pytest.mark.parametrize(
+    "response, failure_type, error_detail",
+    [
+        (
+            FakeResponse(400, {"detail": "Steps: missing"}),
+            ui_orchestrator.InitialiseRunFailureType.UNKNOWN_FAILURE,
+            "Steps: missing",
+        ),
+        (
+            FakePlainTextResponse(422, " Bad YAML \n"),
+            ui_orchestrator.InitialiseRunFailureType.UNKNOWN_FAILURE,
+            "Bad YAML",
+        ),
+        (FakeResponse(400), ui_orchestrator.InitialiseRunFailureType.UNKNOWN_FAILURE, None),
+        (FakePlainTextResponse(500, "Traceback ..."), ui_orchestrator.InitialiseRunFailureType.UNKNOWN_FAILURE, None),
+        (None, ui_orchestrator.InitialiseRunFailureType.UNKNOWN_FAILURE, None),
+        (FakeResponse(417, {"detail": "x"}), ui_orchestrator.InitialiseRunFailureType.EXPIRED_CERT, None),
+        (FakeResponse(409, {"detail": "x"}), ui_orchestrator.InitialiseRunFailureType.EXISTING_STATIC_INSTANCE, None),
+    ],
+)
+@pytest.mark.parametrize("init_call", [c for c, _ in INIT_CALLS])
+def test_init_runs_failures(monkeypatch, init_call, response, failure_type, error_detail):
+    """Every init function reports failures (and the orchestrator's explanation of a 4xx) the same way"""
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: response)
+
+    result = init_call()
+
+    assert result == ui_orchestrator.InitRunResult(response=None, failure_type=failure_type, error_detail=error_detail)
