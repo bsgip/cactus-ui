@@ -8,9 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import shellFinalised from '../fixtures/run_status_shell_finalised.json';
 import shellLive from '../fixtures/run_status_shell.json';
 import shellPlaylist from '../fixtures/run_status_shell_playlist.json';
+import shellSandbox from '../fixtures/run_status_shell_sandbox.json';
+import sandboxActionSchemas from '../fixtures/sandbox_action_schemas.json';
 import runner from '../fixtures/run_status_runner.json';
 import runnerInitialised from '../fixtures/run_status_runner_initialised.json';
 import { RunStatusPage } from '../src/pages/RunStatus/RunStatusPage';
+import { toDateTimeLocal } from '../src/pages/RunStatus/sandboxActionForm';
 import { server } from './msw-server';
 
 // The run status page is still "dark" (not wired into the router until 9d), so render it
@@ -476,4 +479,411 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+// The time a datetime-local input holds. Compared via a parse/format round trip because the
+// input normalises its value (jsdom adds ".000", and drops ":00" seconds).
+const dateTimeValue = (input: HTMLElement) =>
+  toDateTimeLocal(new Date((input as HTMLInputElement).value));
+
+describe('sandbox runs', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => vi.useRealTimers());
+
+  const SANDBOX_RUN_ID = shellSandbox.run.run_id;
+  const [historyEntry] = runner.manual_action_history;
+
+  it('titles the run as a sandbox run and shows the manual action history', async () => {
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    expect(
+      await screen.findByRole('heading', { name: `Sandbox Run ${SANDBOX_RUN_ID} (started)` })
+    ).toBeInTheDocument();
+
+    const history = await screen.findByRole('region', { name: 'Manual Action History' });
+    const row = (await within(history).findByText(historyEntry.action.action_id)).closest('tr')!;
+    for (const [name, value] of Object.entries(historyEntry.action.parameters)) {
+      expect(row).toHaveTextContent(`${name}: ${String(value)}`);
+    }
+    expect(within(row).getByText('OK')).toBeInTheDocument();
+  });
+
+  it('shows neither the history nor the toolbar on a normal run', async () => {
+    renderRunStatus('/run/123');
+
+    expect(await screen.findByRole('heading', { name: 'Run 123 (started)' })).toBeInTheDocument();
+    await screen.findByText('Current Criteria');
+    expect(screen.queryByText('Manual Action History')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show sandbox actions' })).not.toBeInTheDocument();
+  });
+
+  it('lists failed actions with their error, most recent first', async () => {
+    server.use(
+      http.get('/api/run/:runId/status', () =>
+        HttpResponse.json({
+          ...runner,
+          manual_action_history: [
+            historyEntry,
+            {
+              action: { action_id: 'enable-steps', parameters: { steps: ['A', 'B'] } },
+              executed_at: '2026-06-17T05:09:00+00:00',
+              error: "Unknown step 'B'",
+            },
+          ],
+        })
+      )
+    );
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    await screen.findByText('enable-steps');
+    const rows = within(screen.getByRole('region', { name: 'Manual Action History' }))
+      .getAllByRole('row')
+      .slice(1); // skip the header row
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('enable-steps');
+    expect(rows[0]).toHaveTextContent('steps: [A, B]');
+    expect(rows[0]).toHaveTextContent("FailedUnknown step 'B'");
+    expect(rows[1]).toHaveTextContent(historyEntry.action.action_id);
+  });
+
+  it('shows the history but no action toolbar in the admin view', async () => {
+    useShell(shellSandbox);
+    renderRunStatus(`/admin/run/${SANDBOX_RUN_ID}`);
+
+    expect(await screen.findByText('Manual Action History')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show sandbox actions' })).not.toBeInTheDocument();
+  });
+
+  it('titles a finalised sandbox run', async () => {
+    useShell({ ...shellFinalised, run: { ...shellFinalised.run, is_sandbox: true } });
+    renderRunStatus(`/run/${shellFinalised.run.run_id}`);
+
+    expect(
+      await screen.findByRole('heading', {
+        name: `Sandbox Run ${shellFinalised.run.run_id} [Finalised]`,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('collapses the toolbar to a tab, and filters the actions once expanded', async () => {
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const tab = await screen.findByRole('button', { name: 'Show sandbox actions' });
+    await waitFor(() =>
+      expect(tab).toHaveTextContent(String(sandboxActionSchemas.action_schemas.length))
+    );
+    await user.click(tab);
+
+    const toolbar = screen.getByRole('region', { name: 'Sandbox actions' });
+    for (const schema of sandboxActionSchemas.action_schemas) {
+      expect(
+        within(toolbar).getByRole('button', { name: new RegExp(`^${schema.action_id}`) })
+      ).toBeInTheDocument();
+    }
+
+    await user.type(within(toolbar).getByRole('textbox', { name: 'Filter actions' }), 'DER-CON');
+    const visible = within(toolbar)
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+      .filter((t) => t?.includes('der-control'));
+    expect(visible).toEqual([
+      'create-der-control5',
+      'cancel-active-der-controls',
+      'set-default-der-control3',
+    ]);
+    expect(within(toolbar).queryByRole('button', { name: /^enable-steps/ })).toBeNull();
+
+    await user.clear(within(toolbar).getByRole('textbox', { name: 'Filter actions' }));
+    await user.type(within(toolbar).getByRole('textbox', { name: 'Filter actions' }), 'zzz');
+    expect(within(toolbar).getByText('No matching actions.')).toBeInTheDocument();
+
+    // Collapsing is remembered
+    await user.click(within(toolbar).getByRole('button', { name: 'Hide sandbox actions' }));
+    expect(screen.queryByRole('region', { name: 'Sandbox actions' })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('cactus.sandboxToolbarExpanded')).toBe('false');
+  });
+
+  it('builds a typed form from the schema, validates it, and executes the action', async () => {
+    // Freeze "now" (only Date - user-event still needs real timers). Local time.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 17, 10, 30, 45, 678));
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const sent: unknown[] = [];
+    let statusFetches = 0;
+    server.use(
+      http.post('/api/runs/:runId/sandbox_action', async ({ request, params }) => {
+        sent.push({ runId: params.runId, body: await request.json() });
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get('/api/run/:runId/status', () => {
+        statusFetches += 1;
+        return HttpResponse.json(runner);
+      })
+    );
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await user.click(await within(toolbar).findByRole('button', { name: /^create-der-control/ }));
+    const form = await screen.findByRole('form', { name: 'Execute create-der-control' });
+
+    // One typed input per parameter - datetimes prefilled with now, durations with 300
+    const start = within(form).getByLabelText('start');
+    expect(start).toHaveAttribute('type', 'datetime-local');
+    expect(dateTimeValue(start)).toBe('2026-06-17T10:30:45');
+    expect(within(form).getByLabelText('duration_seconds')).toHaveAttribute('type', 'number');
+    expect(within(form).getByLabelText('duration_seconds')).toHaveValue(300);
+    expect(within(form).getByLabelText('opModExpLimW')).toHaveValue(null);
+    expect(within(form).getByRole('combobox', { name: 'opModConnect' })).toHaveTextContent(
+      '(not set)'
+    );
+    expect(within(form).getByLabelText('tag')).toHaveValue('');
+
+    // +1 adds a minute and zeroes the seconds; Now resets to the current time
+    await user.click(within(form).getByRole('button', { name: 'Add 1 minute to start' }));
+    await user.click(within(form).getByRole('button', { name: 'Add 1 minute to start' }));
+    expect(dateTimeValue(start)).toBe('2026-06-17T10:32:00');
+    vi.setSystemTime(new Date(2026, 5, 17, 11, 0, 5, 999));
+    await user.click(within(form).getByRole('button', { name: 'Set start to now' }));
+    expect(dateTimeValue(start)).toBe('2026-06-17T11:00:05');
+    await user.click(within(form).getByRole('button', { name: 'Add 1 minute to start' }));
+    expect(dateTimeValue(start)).toBe('2026-06-17T11:01:00');
+
+    // Missing mandatory values are still flagged, and nothing is sent
+    await user.clear(within(form).getByLabelText('duration_seconds'));
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+    expect(within(form).getAllByText('Required')).toHaveLength(1);
+    expect(sent).toEqual([]);
+
+    await user.type(within(form).getByLabelText('duration_seconds'), '120');
+    await user.type(within(form).getByLabelText('tag'), 'DERC1');
+    await user.click(within(form).getByRole('combobox', { name: 'opModConnect' }));
+    await user.click(await screen.findByRole('option', { name: 'false' }));
+    expect(within(form).queryByText('Required')).not.toBeInTheDocument();
+
+    const fetchesBefore = statusFetches;
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Executed create-der-control');
+    const expectedBody = {
+      action_id: 'create-der-control',
+      parameters: {
+        start: new Date(2026, 5, 17, 11, 1, 0).toISOString(),
+        duration_seconds: 120,
+        opModConnect: false,
+        tag: 'DERC1',
+      },
+    };
+    expect(sent).toEqual([{ runId: String(SANDBOX_RUN_ID), body: expectedBody }]);
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: 'Execute create-der-control' })).toBeNull()
+    );
+    // The history is refreshed straight away rather than on the next poll
+    await waitFor(() => expect(statusFetches).toBeGreaterThan(fetchesBefore));
+
+    // Reopening (even after collapsing the toolbar) remembers the values for a quick re-execute
+    await user.click(within(toolbar).getByRole('button', { name: 'Hide sandbox actions' }));
+    await user.click(screen.getByRole('button', { name: 'Show sandbox actions' }));
+    await user.click(
+      await within(screen.getByRole('region', { name: 'Sandbox actions' })).findByRole('button', {
+        name: /^create-der-control/,
+      })
+    );
+    const reopened = await screen.findByRole('form', { name: 'Execute create-der-control' });
+    expect(dateTimeValue(within(reopened).getByLabelText('start'))).toBe('2026-06-17T11:01:00');
+    expect(within(reopened).getByLabelText('duration_seconds')).toHaveValue(120);
+    expect(within(reopened).getByLabelText('tag')).toHaveValue('DERC1');
+    await user.click(within(reopened).getByRole('button', { name: 'Execute' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ runId: String(SANDBOX_RUN_ID), body: expectedBody });
+  });
+
+  it('remembers values when a form is closed without executing', async () => {
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await user.click(await within(toolbar).findByRole('button', { name: /^set-comms-rate/ }));
+    const form = await screen.findByRole('form', { name: 'Execute set-comms-rate' });
+    await user.type(within(form).getByLabelText('dcap_poll_seconds'), '15');
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: 'Execute set-comms-rate' })).toBeNull()
+    );
+
+    await user.click(within(toolbar).getByRole('button', { name: /^set-comms-rate/ }));
+    const reopened = await screen.findByRole('form', { name: 'Execute set-comms-rate' });
+    expect(within(reopened).getByLabelText('dcap_poll_seconds')).toHaveValue(15);
+  });
+
+  it('edits list parameters and keeps the form open with the error when execution fails', async () => {
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const sent: unknown[] = [];
+    server.use(
+      http.post('/api/runs/:runId/sandbox_action', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ error: "Unknown step 'NOPE'" }, { status: 400 });
+      })
+    );
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await user.click(await within(toolbar).findByRole('button', { name: /^enable-steps/ }));
+    const form = await screen.findByRole('form', { name: 'Execute enable-steps' });
+
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+    expect(within(form).getByText('At least one value is required')).toBeInTheDocument();
+
+    await user.click(within(form).getByRole('button', { name: 'Add steps value' }));
+    await user.click(within(form).getByRole('button', { name: 'Add steps value' }));
+    await user.click(within(form).getByRole('button', { name: 'Add steps value' }));
+    await user.type(within(form).getByRole('textbox', { name: 'steps 1' }), 'STEP-A');
+    await user.type(within(form).getByRole('textbox', { name: 'steps 2' }), 'DROPPED');
+    await user.type(within(form).getByRole('textbox', { name: 'steps 3' }), 'NOPE');
+    await user.click(within(form).getByRole('button', { name: 'Remove steps 2' }));
+
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+
+    expect(await within(form).findByText("Unknown step 'NOPE'")).toBeInTheDocument();
+    expect(sent).toEqual([
+      { action_id: 'enable-steps', parameters: { steps: ['STEP-A', 'NOPE'] } },
+    ]);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('executes an action without parameters', async () => {
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const sent: unknown[] = [];
+    server.use(
+      http.post('/api/runs/:runId/sandbox_action', async ({ request }) => {
+        sent.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await user.click(
+      await within(toolbar).findByRole('button', { name: /^cancel-active-der-controls/ })
+    );
+    const form = await screen.findByRole('form', { name: 'Execute cancel-active-der-controls' });
+    expect(within(form).getByText('This action has no parameters.')).toBeInTheDocument();
+
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Executed cancel-active-der-controls'
+    );
+    expect(sent).toEqual([{ action_id: 'cancel-active-der-controls', parameters: {} }]);
+  });
+
+  it('pulses the collapsed toolbar tab until it is first opened', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const tab = await screen.findByRole('button', { name: 'Show sandbox actions' });
+    expect(tab).toHaveAttribute('data-attention');
+
+    await user.click(tab);
+    await user.click(screen.getByRole('button', { name: 'Hide sandbox actions' }));
+    expect(screen.getByRole('button', { name: 'Show sandbox actions' })).not.toHaveAttribute(
+      'data-attention'
+    );
+    unmount();
+
+    // ...and stays off on later visits
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+    expect(await screen.findByRole('button', { name: 'Show sandbox actions' })).not.toHaveAttribute(
+      'data-attention'
+    );
+  });
+
+  it('re-runs an action from the history with the parameters it was executed with', async () => {
+    const executedStart = new Date(2026, 5, 17, 10, 31, 0).toISOString();
+    const executed = {
+      action_id: 'create-der-control',
+      parameters: { start: executedStart, duration_seconds: 60, opModConnect: true, tag: 'DERC9' },
+    };
+    const sent: unknown[] = [];
+    server.use(
+      http.get('/api/run/:runId/status', () =>
+        HttpResponse.json({
+          ...runner,
+          manual_action_history: [
+            { action: executed, executed_at: '2026-06-17T05:09:00+00:00', error: null },
+          ],
+        })
+      ),
+      http.post('/api/runs/:runId/sandbox_action', async ({ request }) => {
+        sent.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    // A filter that would hide the action - re-running clears it
+    await user.click(await screen.findByRole('button', { name: 'Show sandbox actions' }));
+    await user.type(screen.getByRole('textbox', { name: 'Filter actions' }), 'zzz');
+    await user.click(screen.getByRole('button', { name: 'Hide sandbox actions' }));
+
+    const history = await screen.findByRole('region', { name: 'Manual Action History' });
+    const rerun = await within(history).findByRole('button', { name: 'Re-run create-der-control' });
+    await waitFor(() => expect(rerun).toBeEnabled()); // once the available actions have loaded
+    await user.click(rerun);
+
+    // The toolbar expands and the action's form opens, filled with what was executed
+    const toolbar = screen.getByRole('region', { name: 'Sandbox actions' });
+    expect(within(toolbar).getByRole('textbox', { name: 'Filter actions' })).toHaveValue('');
+    const form = await screen.findByRole('form', { name: 'Execute create-der-control' });
+    expect(dateTimeValue(within(form).getByLabelText('start'))).toBe('2026-06-17T10:31:00');
+    expect(within(form).getByLabelText('duration_seconds')).toHaveValue(60);
+    expect(within(form).getByLabelText('opModExpLimW')).toHaveValue(null);
+    expect(within(form).getByRole('combobox', { name: 'opModConnect' })).toHaveTextContent('true');
+    expect(within(form).getByLabelText('tag')).toHaveValue('DERC9');
+
+    await user.click(within(form).getByRole('button', { name: 'Execute' }));
+    await waitFor(() => expect(sent).toEqual([executed]));
+  });
+
+  it('disables re-running actions that are no longer available', async () => {
+    server.use(
+      http.get('/api/run/:runId/status', () =>
+        HttpResponse.json({
+          ...runner,
+          manual_action_history: [
+            {
+              action: { action_id: 'retired-action', parameters: {} },
+              executed_at: '2026-06-17T05:09:00+00:00',
+              error: null,
+            },
+          ],
+        })
+      )
+    );
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const history = await screen.findByRole('region', { name: 'Manual Action History' });
+    const rerun = await within(history).findByRole('button', { name: 'Re-run retired-action' });
+    // Wait for the schemas to load (the toolbar tab shows the action count) - still disabled
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show sandbox actions' })).toHaveTextContent(
+        String(sandboxActionSchemas.action_schemas.length)
+      )
+    );
+    expect(rerun).toBeDisabled();
+  });
+
+  it('offers no re-run in the admin view', async () => {
+    useShell(shellSandbox);
+    renderRunStatus(`/admin/run/${SANDBOX_RUN_ID}`);
+
+    const history = await screen.findByRole('region', { name: 'Manual Action History' });
+    await within(history).findByText(historyEntry.action.action_id);
+    expect(within(history).queryByRole('button', { name: /^Re-run/ })).toBeNull();
+  });
 });

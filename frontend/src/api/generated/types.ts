@@ -87,6 +87,10 @@ export type HTTPStatus =
   | 508
   | 510
   | 511;
+/**
+ * The various "basic" types that can be set in YAML for a parameter - geared towards UX implementation
+ */
+export type ParameterType = 'string' | 'number' | 'boolean' | 'datetime';
 
 export interface AdminComplianceRequestResponse {
   cactus_version: string;
@@ -258,6 +262,7 @@ export interface RunResponse {
   has_artifacts: boolean;
   immediate_start: boolean;
   is_device_cert: boolean;
+  is_sandbox: boolean;
   playlist_execution_id: string | null;
   playlist_order: number | null;
   playlist_runs: PlaylistRunInfo[] | null;
@@ -428,6 +433,41 @@ export interface TestProcedureRunSummaryResponse {
   latest_run_timestamp: string | null;
   run_count: number;
   test_procedure_id: string;
+}
+/**
+ * A request to execute a named action with ID and with the specified parameters (see also
+ * ActionSchema / ParameterSchema)
+ */
+export interface ManualAction {
+  action_id: string;
+  parameters: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * A log of an executed ManualAction
+ */
+export interface ManualActionLog {
+  action: ManualAction;
+  error: string | null;
+  executed_at: string;
+}
+/**
+ * A single available ManualAction (and its available Parameters by name) that can be executed
+ */
+export interface ManualActionSchema {
+  action_id: string;
+  parameter_schema: {
+    [k: string]: ParameterSchema;
+  };
+}
+/**
+ * What kind of values can be used for an Action Parameter (and are they required)
+ */
+export interface ParameterSchema {
+  is_list: boolean;
+  is_mandatory: boolean;
+  parameter_type: ParameterType;
 }
 /**
  * One playlist execution (active or completed), grouped from its runs.
@@ -605,6 +645,13 @@ export interface RunStatusShell {
   run: RunResponse | null;
   run_is_live: boolean;
 }
+/**
+ * Details on the test procedure that underpins a specific run
+ */
+export interface RunTestProcedureResponse {
+  test_procedure_id: string;
+  yaml_definition: string;
+}
 export interface RunnerStatus {
   criteria: CriteriaEntry[];
   csip_aus_version: string;
@@ -612,6 +659,7 @@ export interface RunnerStatus {
   instructions: string[] | null;
   last_client_interaction: ClientInteraction;
   log_envoy: string;
+  manual_action_history: ManualActionLog[];
   precondition_checks: PreconditionCheckEntry[];
   request_history: RequestEntry[];
   status_summary: string;
@@ -645,6 +693,12 @@ export interface TimelineDataStreamEntry {
   data: DataStreamPoint[];
   label: string;
   stepped: boolean;
+}
+/**
+ * GET /api/sandbox/action_schemas — every manual action (and its parameters) a sandbox run supports.
+ */
+export interface SandboxActionSchemasResponse {
+  action_schemas: ManualActionSchema[];
 }
 /**
  * Session/global context for the SPA (GET /api/session).

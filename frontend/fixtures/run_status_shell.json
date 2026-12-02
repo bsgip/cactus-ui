@@ -15,7 +15,9 @@
     "classes": null,
     "immediate_start": false,
     "run_group_id": null,
-    "warnings": null
+    "warnings": null,
+    "certificate_id": null,
+    "is_sandbox": false
   },
   "run_is_live": true,
   "playlist_name": null,

@@ -21,6 +21,7 @@ import { useSession } from '../../hooks/useSession';
 import { setLastRunGroupId } from '../../utils/lastRunGroup';
 import { ProcedureList } from './ProcedureList';
 import { RunsTable, type PendingRunAction } from './RunsTable';
+import { SandboxPopover } from './SandboxPopover';
 
 export type RunsSelection =
   | { kind: 'active' }
@@ -170,6 +171,8 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           )}
+          {/* Admins shouldn't be starting runs for other users: shown but disabled. */}
+          {activeRunGroup && <SandboxPopover runGroupId={runGroupId} disabled={isAdminView} />}
         </Flex>
         {activeRunGroup && (
           <Link asChild color="blue">
@@ -219,7 +222,8 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
               <Box>
                 {/* Admins shouldn't be starting runs for other users: shown but disabled. */}
                 <Button
-                  disabled={isAdminView}
+                  // An explicit `disabled` overrides Radix's loading => disabled default
+                  disabled={isAdminView || initMutation.isPending}
                   onClick={() => initMutation.mutate(selection.id)}
                   loading={initMutation.isPending}
                 >

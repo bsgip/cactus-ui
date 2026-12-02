@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlencode
 
 import cactus_schema.orchestrator as schema
+import cactus_schema.runner as runner_schema
 from authlib.integrations.flask_client import OAuth
 from cactus_schema.orchestrator.compliance import fetch_compliance_classes
 from dotenv import find_dotenv, load_dotenv
@@ -50,6 +51,7 @@ from cactus_ui.api_models import (
     RunsPerWeekGranularity,
     RunStatusResponse,
     RunStatusShell,
+    SandboxActionSchemasResponse,
     SessionResponse,
     UpdatePlaylistResponse,
     UserConfig,
@@ -796,30 +798,52 @@ def api_admin_group_active_runs(access_token: str, run_group_id: int) -> Respons
     return jsonify(paginated_json(runs_page))
 
 
-@app.route("/api/group/<int:run_group_id>/runs", methods=["POST"])
-@api_login_required
-def api_init_run(access_token: str, run_group_id: int) -> Response | tuple[Response, int]:
-    """Initialise a new test run (the precondition phase) for a test procedure."""
-    body = request.get_json(silent=True) or {}
-    test_procedure_id = body.get("test_procedure_id")
-    if not test_procedure_id:
-        return jsonify({"error": "No test procedure selected."}), HTTPStatus.BAD_REQUEST
-
-    init_result = orchestrator.init_run(access_token, run_group_id, test_procedure_id)
-    if init_result.response is not None:
-        return jsonify(RunActionResponse(run_id=init_result.response.run_id).to_dict())
-    elif init_result.failure_type == orchestrator.InitialiseRunFailureType.EXPIRED_CERT:
-        return (
-            jsonify({"error": MISSING_OR_EXPIRED_CERT_MESSAGE}),
-            HTTPStatus.CONFLICT,
-        )
+def _init_run_failure_response(
+    init_result: orchestrator.InitRunResult,
+    unknown_error: str = "Failed to trigger a new run due to an unknown error.",
+) -> tuple[Response, int]:
+    """Maps a failed (run / playlist / sandbox run) initialisation into an /api error response. unknown_error is used
+    when the orchestrator gave no explanation for the failure."""
+    if init_result.failure_type == orchestrator.InitialiseRunFailureType.EXPIRED_CERT:
+        return jsonify({"error": MISSING_OR_EXPIRED_CERT_MESSAGE}), HTTPStatus.CONFLICT
     elif init_result.failure_type == orchestrator.InitialiseRunFailureType.EXISTING_STATIC_INSTANCE:
         return (
             jsonify({"error": "You cannot start a second test run while your DeviceCapability URI is set to static."}),
             HTTPStatus.CONFLICT,
         )
+    elif init_result.error_detail:
+        # The orchestrator rejected the request and explained why (eg: an invalid sandbox test definition)
+        return jsonify({"error": init_result.error_detail}), HTTPStatus.BAD_REQUEST
     else:
-        return jsonify({"error": "Failed to trigger a new run due to an unknown error."}), HTTPStatus.BAD_GATEWAY
+        return jsonify({"error": unknown_error}), HTTPStatus.BAD_GATEWAY
+
+
+@app.route("/api/group/<int:run_group_id>/runs", methods=["POST"])
+@api_login_required
+def api_init_run(access_token: str, run_group_id: int) -> Response | tuple[Response, int]:
+    """Initialise a new test run (the precondition phase) for either a test procedure (test_procedure_id) or a custom
+    test procedure definition (sandbox_yaml - creates a sandbox run)."""
+    body = request.get_json(silent=True) or {}
+    test_procedure_id = body.get("test_procedure_id")
+    sandbox_yaml = body.get("sandbox_yaml")
+
+    if sandbox_yaml is not None:
+        if test_procedure_id:
+            return (
+                jsonify({"error": "Specify either a test procedure or a custom test definition - not both."}),
+                HTTPStatus.BAD_REQUEST,
+            )
+        if not isinstance(sandbox_yaml, str) or not sandbox_yaml.strip():
+            return jsonify({"error": "The custom test definition is empty."}), HTTPStatus.BAD_REQUEST
+        init_result = orchestrator.init_sandbox_run(access_token, run_group_id, sandbox_yaml)
+    elif test_procedure_id:
+        init_result = orchestrator.init_run(access_token, run_group_id, test_procedure_id)
+    else:
+        return jsonify({"error": "No test procedure selected."}), HTTPStatus.BAD_REQUEST
+
+    if init_result.response is not None:
+        return jsonify(RunActionResponse(run_id=init_result.response.run_id).to_dict())
+    return _init_run_failure_response(init_result)
 
 
 @app.route("/api/runs/<int:run_id>/start", methods=["POST"])
@@ -894,18 +918,7 @@ def api_init_playlist(access_token: str, run_group_id: int) -> Response | tuple[
                 ],
             }
         return jsonify(RunActionResponse(run_id=init_result.response.run_id).to_dict())
-    elif init_result.failure_type == orchestrator.InitialiseRunFailureType.EXPIRED_CERT:
-        return (
-            jsonify({"error": MISSING_OR_EXPIRED_CERT_MESSAGE}),
-            HTTPStatus.CONFLICT,
-        )
-    elif init_result.failure_type == orchestrator.InitialiseRunFailureType.EXISTING_STATIC_INSTANCE:
-        return (
-            jsonify({"error": "You cannot start a second test run while your DeviceCapability URI is set to static."}),
-            HTTPStatus.CONFLICT,
-        )
-    else:
-        return jsonify({"error": "Failed to trigger playlist due to an unknown error."}), HTTPStatus.BAD_GATEWAY
+    return _init_run_failure_response(init_result, "Failed to trigger playlist due to an unknown error.")
 
 
 @app.route("/api/group/<int:run_group_id>/playlist_sessions", methods=["GET"])
@@ -1391,6 +1404,38 @@ def api_run_request_details(access_token: str, run_id: str, request_id: int) -> 
     if request_data is None:
         return jsonify({"error": "Request details not found"}), HTTPStatus.NOT_FOUND
     return Response(response=request_data, status=HTTPStatus.OK, mimetype="application/json")
+
+
+@app.route("/api/sandbox/action_schemas", methods=["GET"])
+@api_login_required
+def api_sandbox_action_schemas(access_token: str) -> Response | tuple[Response, int]:
+    """The manual actions (and their parameter schemas) that can be executed against a sandbox run."""
+    action_schemas = orchestrator.fetch_sandbox_action_schemas(access_token)
+    if action_schemas is None:
+        return jsonify({"error": "Unable to fetch the available sandbox actions."}), HTTPStatus.BAD_GATEWAY
+    return jsonify(SandboxActionSchemasResponse(action_schemas=action_schemas).to_dict())
+
+
+@app.route("/api/runs/<int:run_id>/sandbox_action", methods=["POST"])
+@api_login_required
+def api_send_sandbox_action(access_token: str, run_id: int) -> Response | tuple[Response, int]:
+    """Executes a manual action ({action_id, parameters} - a ManualAction) against a sandbox run."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Expected a JSON object body."}), HTTPStatus.BAD_REQUEST
+    action_id = body.get("action_id")
+    parameters = body.get("parameters", {})
+    if not isinstance(action_id, str) or not action_id:
+        return jsonify({"error": "No action selected."}), HTTPStatus.BAD_REQUEST
+    if not isinstance(parameters, dict):
+        return jsonify({"error": "Action parameters must be an object."}), HTTPStatus.BAD_REQUEST
+
+    result = orchestrator.send_sandbox_action(
+        access_token, str(run_id), runner_schema.ManualAction(action_id=action_id, parameters=parameters)
+    )
+    if not result.success:
+        return jsonify({"error": result.error_message}), HTTPStatus.BAD_REQUEST
+    return Response(status=HTTPStatus.NO_CONTENT)
 
 
 @app.route("/api/runs/<int:run_id>/proceed", methods=["POST"])

@@ -2,11 +2,13 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import cactus_schema.orchestrator as schema
+import cactus_schema.runner as runner_schema
 import jwt
 import pytest
 from assertical.fake.generator import generate_class_instance
 
 import cactus_ui.server as server
+from cactus_ui.orchestrator import ActionResult
 
 
 @pytest.fixture
@@ -257,3 +259,131 @@ def test_api_admin_send_proceed_success(client, monkeypatch):
 
     assert response.status_code == HTTPStatus.OK
     assert response.get_json()["handled"] is False
+
+
+# GET /api/sandbox/action_schemas
+
+
+def test_api_sandbox_action_schemas(client, monkeypatch):
+    login(client)
+    schemas = [
+        runner_schema.ManualActionSchema(
+            action_id="set-limit",
+            parameter_schema={
+                "value_w": runner_schema.ParameterSchema(runner_schema.ParameterType.Number, True, False),
+                "at": runner_schema.ParameterSchema(runner_schema.ParameterType.DateTime, False, True),
+            },
+        ),
+        runner_schema.ManualActionSchema(action_id="no-params", parameter_schema={}),
+    ]
+    monkeypatch.setattr(server.orchestrator, "fetch_sandbox_action_schemas", lambda access_token: schemas)
+
+    response = client.get("/api/sandbox/action_schemas")
+
+    assert response.status_code == HTTPStatus.OK
+    # snake_case throughout (the runner schema's own to_dict() would camelCase these)
+    assert response.get_json() == {
+        "action_schemas": [
+            {
+                "action_id": "set-limit",
+                "parameter_schema": {
+                    "value_w": {"parameter_type": "number", "is_mandatory": True, "is_list": False},
+                    "at": {"parameter_type": "datetime", "is_mandatory": False, "is_list": True},
+                },
+            },
+            {"action_id": "no-params", "parameter_schema": {}},
+        ]
+    }
+
+
+def test_api_sandbox_action_schemas_failure(client, monkeypatch):
+    login(client)
+    monkeypatch.setattr(server.orchestrator, "fetch_sandbox_action_schemas", lambda access_token: None)
+
+    response = client.get("/api/sandbox/action_schemas")
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    assert response.get_json() == {"error": "Unable to fetch the available sandbox actions."}
+
+
+# POST /api/runs/<id>/sandbox_action
+
+
+def test_api_send_sandbox_action_success(client, monkeypatch):
+    login(client)
+    calls = []
+
+    def fake_send(access_token, run_id, action):
+        calls.append((run_id, action))
+        return ActionResult(True, None)
+
+    monkeypatch.setattr(server.orchestrator, "send_sandbox_action", fake_send)
+
+    response = client.post(
+        "/api/runs/7/sandbox_action",
+        json={"action_id": "set-limit", "parameters": {"value_w": 1.5, "at": ["2026-01-02T03:04:05Z"]}},
+    )
+
+    assert response.status_code == HTTPStatus.NO_CONTENT
+    assert calls == [
+        (
+            "7",
+            runner_schema.ManualAction(
+                action_id="set-limit", parameters={"value_w": 1.5, "at": ["2026-01-02T03:04:05Z"]}
+            ),
+        )
+    ]
+
+
+def test_api_send_sandbox_action_defaults_parameters(client, monkeypatch):
+    login(client)
+    calls = []
+    monkeypatch.setattr(
+        server.orchestrator,
+        "send_sandbox_action",
+        lambda access_token, run_id, action: calls.append(action) or ActionResult(True, None),
+    )
+
+    response = client.post("/api/runs/7/sandbox_action", json={"action_id": "no-params"})
+
+    assert response.status_code == HTTPStatus.NO_CONTENT
+    assert calls == [runner_schema.ManualAction(action_id="no-params", parameters={})]
+
+
+def test_api_send_sandbox_action_failure(client, monkeypatch):
+    login(client)
+    monkeypatch.setattr(
+        server.orchestrator,
+        "send_sandbox_action",
+        lambda access_token, run_id, action: ActionResult(False, "Run 7 is not a sandbox run"),
+    )
+
+    response = client.post("/api/runs/7/sandbox_action", json={"action_id": "set-limit", "parameters": {}})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {"error": "Run 7 is not a sandbox run"}
+
+
+@pytest.mark.parametrize(
+    "body, error",
+    [
+        (["not", "an", "object"], "Expected a JSON object body."),
+        ({"parameters": {}}, "No action selected."),
+        ({"action_id": "", "parameters": {}}, "No action selected."),
+        ({"action_id": 12}, "No action selected."),
+        ({"action_id": "set-limit", "parameters": [1, 2]}, "Action parameters must be an object."),
+    ],
+)
+def test_api_send_sandbox_action_bad_request(client, monkeypatch, body, error):
+    login(client)
+    monkeypatch.setattr(server.orchestrator, "send_sandbox_action", lambda *a, **kw: pytest.fail("must not be called"))
+
+    response = client.post("/api/runs/7/sandbox_action", json=body)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {"error": error}
+
+
+def test_api_sandbox_routes_require_login(client):
+    assert client.get("/api/sandbox/action_schemas").status_code == HTTPStatus.UNAUTHORIZED
+    assert client.post("/api/runs/7/sandbox_action", json={"action_id": "a"}).status_code == HTTPStatus.UNAUTHORIZED

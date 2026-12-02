@@ -1,0 +1,25 @@
+{
+  "run": {
+    "run_id": 150,
+    "test_procedure_id": "SANDBOX",
+    "test_url": "https://cactus.example/run/150",
+    "status": "started",
+    "all_criteria_met": null,
+    "created_at": "2026-06-17T05:00:00+00:00",
+    "finalised_at": null,
+    "is_device_cert": false,
+    "has_artifacts": false,
+    "playlist_execution_id": null,
+    "playlist_order": null,
+    "playlist_runs": null,
+    "classes": null,
+    "immediate_start": false,
+    "run_group_id": null,
+    "warnings": null,
+    "certificate_id": null,
+    "is_sandbox": true
+  },
+  "run_is_live": true,
+  "playlist_name": null,
+  "playlist_runs": null
+}

@@ -319,6 +319,95 @@ def test_api_init_run_failures(client, monkeypatch, failure_type, status, error)
     assert response.get_json() == {"error": error}
 
 
+def test_api_init_sandbox_run_success(client, monkeypatch):
+    login(client)
+    calls = []
+    init_response = generate_class_instance(schema.InitRunResponse, run_id=56)
+
+    def fake_init_sandbox_run(access_token, run_group_id, sandbox_yaml):
+        calls.append((run_group_id, sandbox_yaml))
+        return InitRunResult(response=init_response, failure_type=InitialiseRunFailureType.NO_FAILURE)
+
+    monkeypatch.setattr(server.orchestrator, "init_sandbox_run", fake_init_sandbox_run)
+    monkeypatch.setattr(server.orchestrator, "init_run", lambda *a, **kw: pytest.fail("init_run must not be called"))
+
+    response = client.post("/api/group/3/runs", json={"sandbox_yaml": "Description: abc\n"})
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json() == {"run_id": 56}
+    assert calls == [(3, "Description: abc\n")]
+
+
+@pytest.mark.parametrize(
+    "body, error",
+    [
+        (
+            {"sandbox_yaml": "Description: abc", "test_procedure_id": "ALL-01"},
+            "Specify either a test procedure or a custom test definition - not both.",
+        ),
+        ({"sandbox_yaml": "   \n"}, "The custom test definition is empty."),
+        ({"sandbox_yaml": 123}, "The custom test definition is empty."),
+    ],
+)
+def test_api_init_sandbox_run_bad_request(client, monkeypatch, body, error):
+    login(client)
+    monkeypatch.setattr(server.orchestrator, "init_sandbox_run", lambda *a, **kw: pytest.fail("must not be called"))
+
+    response = client.post("/api/group/1/runs", json=body)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {"error": error}
+
+
+@pytest.mark.parametrize(
+    "init_result, status, error",
+    [
+        (
+            InitRunResult(None, InitialiseRunFailureType.UNKNOWN_FAILURE, error_detail="Steps: field required"),
+            HTTPStatus.BAD_REQUEST,
+            "Steps: field required",
+        ),
+        (
+            InitRunResult(None, InitialiseRunFailureType.UNKNOWN_FAILURE),
+            HTTPStatus.BAD_GATEWAY,
+            "Failed to trigger a new run due to an unknown error.",
+        ),
+        (
+            InitRunResult(None, InitialiseRunFailureType.EXPIRED_CERT),
+            HTTPStatus.CONFLICT,
+            server.MISSING_OR_EXPIRED_CERT_MESSAGE,
+        ),
+    ],
+)
+def test_api_init_sandbox_run_failures(client, monkeypatch, init_result, status, error):
+    login(client)
+    monkeypatch.setattr(server.orchestrator, "init_sandbox_run", lambda *a, **kw: init_result)
+
+    response = client.post("/api/group/1/runs", json={"sandbox_yaml": "Description: abc"})
+
+    assert response.status_code == status
+    assert response.get_json() == {"error": error}
+
+
+def test_api_init_run_failure_error_detail(client, monkeypatch):
+    """When the orchestrator explains why it rejected a run - that explanation is passed on"""
+    login(client)
+    monkeypatch.setattr(
+        server.orchestrator,
+        "init_run",
+        lambda access_token, run_group_id, test_procedure_id: InitRunResult(
+            response=None,
+            failure_type=InitialiseRunFailureType.UNKNOWN_FAILURE,
+            error_detail="Test procedure 'ALL-99' not found",
+        ),
+    )
+
+    response = client.post("/api/group/1/runs", json={"test_procedure_id": "ALL-99"})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {"error": "Test procedure 'ALL-99' not found"}
+
+
 # POST /api/runs/<id>/start, /api/runs/<id>/finalise, DELETE /api/runs/<id>
 
 

@@ -23,7 +23,8 @@
       "immediate_start": false,
       "run_group_id": null,
       "warnings": null,
-      "certificate_id": null
+      "certificate_id": null,
+      "is_sandbox": false
     },
     {
       "run_id": 110,
@@ -42,7 +43,8 @@
       "immediate_start": false,
       "run_group_id": null,
       "warnings": null,
-      "certificate_id": null
+      "certificate_id": null,
+      "is_sandbox": false
     }
   ]
 }

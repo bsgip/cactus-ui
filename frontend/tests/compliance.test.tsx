@@ -44,6 +44,7 @@ function makeRun(run_id: number, test_procedure_id: string): RunResponse {
     has_artifacts: true,
     immediate_start: false,
     is_device_cert: true,
+    is_sandbox: false,
     certificate_id: null,
     playlist_execution_id: null,
     playlist_order: null,

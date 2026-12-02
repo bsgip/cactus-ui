@@ -16,6 +16,8 @@ import { LiveHeaderCard } from './LiveHeaderCard';
 import { LiveStatusPanels } from './LiveStatusPanels';
 import { NotYetActiveAlert } from './NotYetActiveAlert';
 import { PlaylistBanner } from './PlaylistBanner';
+import { SandboxToolbar } from './SandboxToolbar';
+import { useSandboxToolbar } from './useSandboxToolbar';
 import {
   deriveCurrentActiveRun,
   deriveNextPlaylistRunId,
@@ -68,6 +70,11 @@ export function RunStatusPage({ isAdminView }: { isAdminView: boolean }) {
     }
   }, [statusError, queryClient, runId, isAdminView]);
 
+  // Executing sandbox actions is the run owner's - admins see the action history only.
+  const canRunSandboxActions =
+    shellQuery.data?.run?.is_sandbox === true && shellQuery.data.run_is_live && !isAdminView;
+  const sandboxToolbar = useSandboxToolbar(canRunSandboxActions);
+
   const onActionError = (error: Error) => setActionError(error.message);
 
   const startMutation = useMutation({
@@ -109,6 +116,7 @@ export function RunStatusPage({ isAdminView }: { isAdminView: boolean }) {
   const shell = shellQuery.data;
   const run = shell.run;
   const runStatus = run?.status ?? null;
+  const isSandbox = run?.is_sandbox === true;
   const finished = testFinished(statusQuery.data ?? null);
   const playlistView = derivePlaylistView(shell);
   const currentActiveRun = deriveCurrentActiveRun(shell);
@@ -144,9 +152,12 @@ export function RunStatusPage({ isAdminView }: { isAdminView: boolean }) {
 
       {shell.run_is_live ? (
         <>
+          {canRunSandboxActions && <SandboxToolbar runId={runId} state={sandboxToolbar} />}
+
           <LiveHeaderCard
             runId={runId}
             runStatus={runStatus}
+            isSandbox={isSandbox}
             runTestUri={run?.test_url ?? null}
             instructions={statusQuery.data?.instructions ?? []}
             isAdminView={isAdminView}
@@ -169,6 +180,9 @@ export function RunStatusPage({ isAdminView }: { isAdminView: boolean }) {
               runStatus={runStatus}
               runProcedureId={run?.test_procedure_id ?? null}
               isAdminView={isAdminView}
+              isSandbox={isSandbox}
+              onRerunAction={canRunSandboxActions ? sandboxToolbar.rerun : undefined}
+              rerunAvailability={sandboxToolbar.rerunAvailability}
             />
           ) : statusError && !(statusError instanceof ApiError && statusError.status === 410) ? (
             <ErrorAlert message="Failed to retrieve current status." />

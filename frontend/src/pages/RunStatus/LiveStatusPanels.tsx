@@ -10,8 +10,15 @@ import {
 import { useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import { sendProceed } from '../../api/runStatus';
-import type { CriteriaEntry, RunStatus, RunnerStatus, StepEventStatus } from '../../api/types';
+import type {
+  CriteriaEntry,
+  ManualAction,
+  RunStatus,
+  RunnerStatus,
+  StepEventStatus,
+} from '../../api/types';
 import { formatDate, formatRelativeDate } from '../../utils/dates';
+import { ManualActionHistoryCard } from './ManualActionHistoryCard';
 import { MetadataCard } from './MetadataCard';
 import { RequestDetailsModal } from './RequestDetailsModal';
 import { RequestsCard } from './RequestsCard';
@@ -24,6 +31,7 @@ import {
   stepPhase,
 } from './statusHelpers';
 import { TimelineChart } from './TimelineChart';
+import type { RerunAvailability } from './useSandboxToolbar';
 import { WarningsList } from './WarningsList';
 import { XsdErrorsCard } from './XsdErrorsCard';
 
@@ -33,10 +41,23 @@ interface Props {
   runStatus: RunStatus | null;
   runProcedureId: string | null;
   isAdminView: boolean;
+  isSandbox: boolean;
+  // Sandbox runs: pull a previously executed action back up to re-run (omitted = no re-run)
+  onRerunAction?: (action: ManualAction) => void;
+  rerunAvailability?: (actionId: string) => RerunAvailability;
 }
 
 // The live status panels below the header card, driven by the polled RunnerStatus.
-export function LiveStatusPanels({ status, runId, runStatus, runProcedureId, isAdminView }: Props) {
+export function LiveStatusPanels({
+  status,
+  runId,
+  runStatus,
+  runProcedureId,
+  isAdminView,
+  isSandbox,
+  onRerunAction,
+  rerunAvailability,
+}: Props) {
   const [selectedRequest, setSelectedRequest] = useState<number | null>(null);
   const requests = status.request_history ?? [];
   const criteria = criteriaWithXsd(status);
@@ -49,6 +70,13 @@ export function LiveStatusPanels({ status, runId, runStatus, runProcedureId, isA
         <CheckTableCard title="Precondition Checks" entries={status.precondition_checks} />
       )}
       <CheckTableCard title="Current Criteria" entries={criteria} highlightFailures />
+      {isSandbox && (
+        <ManualActionHistoryCard
+          history={status.manual_action_history}
+          onRerun={onRerunAction}
+          rerunAvailability={rerunAvailability}
+        />
+      )}
       {status.warnings.length > 0 && (
         <SectionCard scroll title="Warnings">
           <WarningsList warnings={status.warnings} />

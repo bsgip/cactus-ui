@@ -9,6 +9,7 @@ from os import environ as env
 from typing import Any
 
 import cactus_schema.orchestrator as orchestrator
+import cactus_schema.runner as runner
 import requests
 from dotenv import find_dotenv, load_dotenv
 
@@ -90,6 +91,8 @@ class InitialiseRunFailureType(IntEnum):
 class InitRunResult:
     response: orchestrator.InitRunResponse | None  # The parsed response (or None for failure)
     failure_type: InitialiseRunFailureType
+    # For an UNKNOWN_FAILURE where the orchestrator rejected the request (4xx) - its explanation (if any)
+    error_detail: str | None = None
 
 
 def generate_headers(access_token: str) -> dict[str, Any]:
@@ -380,33 +383,24 @@ def unassign_run_group_certificate(access_token: str, run_group_id: int) -> orch
     return _parse_run_group_response(response)
 
 
-def init_run(access_token: str, run_group_id: int, test_procedure_id: str) -> InitRunResult:
-    """Creates a new test run underneath run_group_id, initialised with the specified test_procedure_id"""
+def _read_client_error_detail(response: requests.Response | None) -> str | None:
+    """For a 4xx response - the orchestrator's explanation of why the request was rejected (FastAPI JSON "detail" or a
+    plaintext body). None for anything else (5xx bodies are not shown to users)."""
+    if response is None or not (400 <= response.status_code < 500):
+        return None
+    detail = try_read_error_detail(response, "")
+    if detail:
+        return detail
+    content_type = response.headers.get("Content-Type", "")
+    if content_type.startswith("text/plain") and response.text:
+        return response.text.strip() or None
+    return None
+
+
+def _init_run_group_runs(access_token: str, run_group_id: int, request_body: dict[str, Any]) -> InitRunResult:
+    """POSTs request_body (an InitRunRequest) to create new run(s) underneath run_group_id - the common
+    implementation behind init_run / init_playlist / init_sandbox_run."""
     uri = generate_uri(orchestrator.uri.RunGroupRunList.format(run_group_id=run_group_id))
-    response = safe_request(
-        "POST",
-        uri,
-        generate_headers(access_token),
-        CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_SPAWN,
-        json={"test_procedure_id": test_procedure_id},
-    )
-
-    failure_type = _determine_run_failure_type(response)
-    parsed: orchestrator.InitRunResponse | None = None
-    if failure_type == InitialiseRunFailureType.NO_FAILURE and response is not None:
-        parsed = orchestrator.InitRunResponse.from_dict(response.json())
-
-    return InitRunResult(response=parsed, failure_type=failure_type)
-
-
-def init_playlist(
-    access_token: str, run_group_id: int, test_procedure_ids: list[str], start_index: int = 0
-) -> InitRunResult:
-    """Creates a playlist of test runs underneath run_group_id, optionally starting from a specific index"""
-    uri = generate_uri(orchestrator.uri.RunGroupRunList.format(run_group_id=run_group_id))
-    request_body: dict = {"test_procedure_ids": test_procedure_ids}
-    if start_index > 0:
-        request_body["start_index"] = start_index
     response = safe_request(
         "POST",
         uri,
@@ -416,11 +410,41 @@ def init_playlist(
     )
 
     failure_type = _determine_run_failure_type(response)
-    parsed: orchestrator.InitRunResponse | None = None
     if failure_type == InitialiseRunFailureType.NO_FAILURE and response is not None:
-        parsed = orchestrator.InitRunResponse.from_dict(response.json())
+        return InitRunResult(
+            response=orchestrator.InitRunResponse.from_dict(response.json()), failure_type=failure_type
+        )
 
-    return InitRunResult(response=parsed, failure_type=failure_type)
+    # Expired certs / static URI conflicts have their own (UI specific) messaging
+    error_detail = (
+        _read_client_error_detail(response) if failure_type == InitialiseRunFailureType.UNKNOWN_FAILURE else None
+    )
+    return InitRunResult(response=None, failure_type=failure_type, error_detail=error_detail)
+
+
+def init_run(access_token: str, run_group_id: int, test_procedure_id: str) -> InitRunResult:
+    """Creates a new test run underneath run_group_id, initialised with the specified test_procedure_id"""
+    return _init_run_group_runs(
+        access_token, run_group_id, orchestrator.InitRunRequest(test_procedure_id=test_procedure_id).to_dict()
+    )
+
+
+def init_playlist(
+    access_token: str, run_group_id: int, test_procedure_ids: list[str], start_index: int = 0
+) -> InitRunResult:
+    """Creates a playlist of test runs underneath run_group_id, optionally starting from a specific index"""
+    request_body: dict[str, Any] = orchestrator.InitRunRequest(test_procedure_ids=test_procedure_ids).to_dict()
+    if start_index > 0:
+        request_body["start_index"] = start_index
+    return _init_run_group_runs(access_token, run_group_id, request_body)
+
+
+def init_sandbox_run(access_token: str, run_group_id: int, sandbox_yaml: str) -> InitRunResult:
+    """Creates a new sandbox test run underneath run_group_id, using the (user supplied) test procedure sandbox_yaml.
+    Sandbox runs aren't valid for compliance but support sandbox (manual) actions."""
+    return _init_run_group_runs(
+        access_token, run_group_id, orchestrator.InitRunRequest(sandbox_yaml=sandbox_yaml).to_dict()
+    )
 
 
 def start_run(access_token: str, run_id: str) -> StartResult:
@@ -767,6 +791,66 @@ def admin_send_proceed(access_token: str, run_id: str) -> orchestrator.ProceedRe
         return body_data[0]
     else:
         return body_data
+
+
+def fetch_run_test_procedure(access_token: str, run_id: str) -> orchestrator.RunTestProcedureResponse | None:
+    """Fetches the test procedure (id + raw YAML definition) that underpins the specified run"""
+    uri = generate_uri(orchestrator.uri.RunTestProcedure.format(run_id=run_id))
+    response = safe_request("GET", uri, generate_headers(access_token), CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT)
+    if response is None or not is_success_response(response):
+        return None
+
+    body_data = orchestrator.RunTestProcedureResponse.from_json(response.text)
+    if isinstance(body_data, list):
+        return body_data[0]
+    return body_data
+
+
+# ----------------------------------------------------------------------------------
+#
+#  Sandbox functions
+#
+# ----------------------------------------------------------------------------------
+
+
+def fetch_sandbox_action_schemas(access_token: str) -> list[runner.ManualActionSchema] | None:
+    """Fetches the list of all manual actions (and their parameter schemas) that can be sent to a sandbox run"""
+    uri = generate_uri(orchestrator.uri.SandboxActionSchema)
+    response = safe_request("GET", uri, generate_headers(access_token), CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT)
+    if response is None or not is_success_response(response):
+        return None
+
+    body_data = runner.ManualActionSchema.from_json(response.text)
+    if not isinstance(body_data, list):
+        return [body_data]
+    return body_data
+
+
+def _manual_action_to_json(action: runner.ManualAction) -> dict[str, Any]:
+    """Serialises a ManualAction for the (FastAPI) orchestrator. The runner schema uses a plain JSONWizard whose
+    to_dict() camelCases field names - the orchestrator expects snake_case. to_dict() is still used so that parameter
+    values (eg datetimes) are encoded consistently."""
+    dumped = action.to_dict()
+    return {"action_id": action.action_id, "parameters": dumped["parameters"]}
+
+
+def send_sandbox_action(access_token: str, run_id: str, action: runner.ManualAction) -> ActionResult:
+    """Executes a manual action against the (sandbox) run. On failure, error_message will contain the orchestrator's
+    plaintext error (if available)"""
+    uri = generate_uri(orchestrator.uri.SandboxActionList.format(run_id=run_id))
+    response = safe_request(
+        "POST",
+        uri,
+        generate_headers(access_token),
+        CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT,
+        json=_manual_action_to_json(action),
+    )
+    if response is None:
+        return ActionResult(False, "Internal server error. Try again later.")
+    if not is_success_response(response):
+        error_text = response.text.strip() if response.text else ""
+        return ActionResult(False, error_text or "Failed to execute sandbox action.")
+    return ActionResult(True, None)
 
 
 # ----------------------------------------------------------------------------------

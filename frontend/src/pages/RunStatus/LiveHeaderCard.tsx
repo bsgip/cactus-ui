@@ -5,6 +5,7 @@ import type { RunStatus } from '../../api/types';
 interface Props {
   runId: number;
   runStatus: RunStatus | null;
+  isSandbox: boolean;
   runTestUri: string | null;
   instructions: string[];
   isAdminView: boolean;
@@ -22,6 +23,7 @@ interface Props {
 export function LiveHeaderCard({
   runId,
   runStatus,
+  isSandbox,
   runTestUri,
   instructions,
   isAdminView,
@@ -36,7 +38,7 @@ export function LiveHeaderCard({
     <Card>
       <Flex align="center" gap="2">
         <Heading as="h4" size="4">
-          Run {runId} ({runStatus})
+          {isSandbox ? 'Sandbox Run' : 'Run'} {runId} ({runStatus})
         </Heading>
         {warningCount > 0 && (
           <Badge color="amber">

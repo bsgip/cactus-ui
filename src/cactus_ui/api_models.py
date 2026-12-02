@@ -30,6 +30,7 @@ from cactus_schema.orchestrator.schema import (
     TestProcedureResponse,
     TestProcedureRunSummaryResponse,
 )
+from cactus_schema.runner.schema import ManualActionSchema
 
 
 @dataclass
@@ -57,6 +58,13 @@ class ProcedureYamlResponse(FastAPICompatibleWizard):
 
     test_procedure_id: str
     yaml: str
+
+
+@dataclass
+class SandboxActionSchemasResponse(FastAPICompatibleWizard):
+    """GET /api/sandbox/action_schemas — every manual action (and its parameters) a sandbox run supports."""
+
+    action_schemas: list[ManualActionSchema]
 
 
 @dataclass

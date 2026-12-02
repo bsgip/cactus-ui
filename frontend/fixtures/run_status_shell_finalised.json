@@ -22,7 +22,9 @@
         "message": "setMaxW was changed from 5000W to 4500W at 2026-06-17T04:15:00+00:00. A best-practice client should not vary its DER settings mid-test.",
         "timestamp": "2026-06-17T04:15:00Z"
       }
-    ]
+    ],
+    "certificate_id": null,
+    "is_sandbox": false
   },
   "run_is_live": false,
   "playlist_name": null,

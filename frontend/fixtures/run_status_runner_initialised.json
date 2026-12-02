@@ -23,5 +23,7 @@
   "step_status": null,
   "request_history": [],
   "timeline": null,
-  "end_device_metadata": null
+  "end_device_metadata": null,
+  "timestamp_finished": null,
+  "manual_action_history": []
 }

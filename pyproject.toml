@@ -13,7 +13,7 @@ dependencies = [
     "authlib",
     "requests",
     "pyjwt",
-    "cactus-schema==1.5.0",
+    "cactus-schema==1.6.2",
 ]
 
 

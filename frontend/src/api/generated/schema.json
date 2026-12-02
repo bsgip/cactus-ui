@@ -1334,6 +1334,100 @@
       ],
       "type": "integer"
     },
+    "ManualAction": {
+      "description": "A request to execute a named action with ID and with the specified parameters (see also\nActionSchema / ParameterSchema)",
+      "properties": {
+        "action_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "action_id",
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "ManualActionLog": {
+      "description": "A log of an executed ManualAction",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ManualAction"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "executed_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "error",
+        "executed_at"
+      ],
+      "type": "object"
+    },
+    "ManualActionSchema": {
+      "description": "A single available ManualAction (and its available Parameters by name) that can be executed",
+      "properties": {
+        "action_id": {
+          "type": "string"
+        },
+        "parameter_schema": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ParameterSchema"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "action_id",
+        "parameter_schema"
+      ],
+      "type": "object"
+    },
+    "ParameterSchema": {
+      "description": "What kind of values can be used for an Action Parameter (and are they required)",
+      "properties": {
+        "is_list": {
+          "type": "boolean"
+        },
+        "is_mandatory": {
+          "type": "boolean"
+        },
+        "parameter_type": {
+          "$ref": "#/$defs/ParameterType"
+        }
+      },
+      "required": [
+        "is_list",
+        "is_mandatory",
+        "parameter_type"
+      ],
+      "type": "object"
+    },
+    "ParameterType": {
+      "description": "The various \"basic\" types that can be set in YAML for a parameter - geared towards UX implementation",
+      "enum": [
+        "string",
+        "number",
+        "boolean",
+        "datetime"
+      ],
+      "type": "string"
+    },
     "PerRunStatus": {
       "properties": {
         "description": {
@@ -2151,6 +2245,10 @@
         "is_device_cert": {
           "type": "boolean"
         },
+        "is_sandbox": {
+          "default": false,
+          "type": "boolean"
+        },
         "playlist_execution_id": {
           "anyOf": [
             {
@@ -2234,6 +2332,7 @@
         "has_artifacts",
         "immediate_start",
         "is_device_cert",
+        "is_sandbox",
         "playlist_execution_id",
         "playlist_order",
         "playlist_runs",
@@ -2304,6 +2403,22 @@
       ],
       "type": "object"
     },
+    "RunTestProcedureResponse": {
+      "description": "Details on the test procedure that underpins a specific run",
+      "properties": {
+        "test_procedure_id": {
+          "type": "string"
+        },
+        "yaml_definition": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "test_procedure_id",
+        "yaml_definition"
+      ],
+      "type": "object"
+    },
     "RunnerStatus": {
       "properties": {
         "criteria": {
@@ -2345,6 +2460,12 @@
         },
         "log_envoy": {
           "type": "string"
+        },
+        "manual_action_history": {
+          "items": {
+            "$ref": "#/$defs/ManualActionLog"
+          },
+          "type": "array"
         },
         "precondition_checks": {
           "items": {
@@ -2442,6 +2563,7 @@
         "instructions",
         "last_client_interaction",
         "log_envoy",
+        "manual_action_history",
         "precondition_checks",
         "request_history",
         "status_summary",
@@ -2464,6 +2586,21 @@
         "month"
       ],
       "type": "string"
+    },
+    "SandboxActionSchemasResponse": {
+      "description": "GET /api/sandbox/action_schemas \u2014 every manual action (and its parameters) a sandbox run supports.",
+      "properties": {
+        "action_schemas": {
+          "items": {
+            "$ref": "#/$defs/ManualActionSchema"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action_schemas"
+      ],
+      "type": "object"
     },
     "SessionResponse": {
       "description": "Session/global context for the SPA (GET /api/session).",

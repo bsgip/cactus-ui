@@ -17,7 +17,8 @@ import json
 from pathlib import Path
 
 from cactus_schema.common import ProceedResponse
-from cactus_schema.runner.schema import RequestData, RunnerStatus
+from cactus_schema.orchestrator.schema import RunTestProcedureResponse
+from cactus_schema.runner.schema import ManualAction, ManualActionSchema, RequestData, RunnerStatus
 from pydantic import TypeAdapter
 from pydantic.json_schema import GenerateJsonSchema
 
@@ -37,6 +38,7 @@ from cactus_ui.api_models import (
     ReleaseNotesResponse,
     RunActionResponse,
     RunStatusShell,
+    SandboxActionSchemasResponse,
     SessionResponse,
     UpdatePlaylistResponse,
 )
@@ -66,6 +68,10 @@ RESPONSE_TYPES = [
     RequestData,
     ProceedResponse,
     UpdatePlaylistResponse,
+    RunTestProcedureResponse,
+    SandboxActionSchemasResponse,
+    ManualActionSchema,
+    ManualAction,
 ]
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "frontend" / "src" / "api" / "generated" / "schema.json"
