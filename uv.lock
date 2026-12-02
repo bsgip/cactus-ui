@@ -78,14 +78,14 @@ wheels = [
 
 [[package]]
 name = "cactus-schema"
-version = "1.5.0"
+version = "1.6.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dataclass-wizard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2e/85/746a074b2a3799f77599257a74d10b911f2d92836904967d306afb599d9e/cactus_schema-1.5.0.tar.gz", hash = "sha256:e97c61db4308c5791e5c52dd634672f08314629f07da4febe0ec946101eca003", size = 12507, upload-time = "2026-11-26T04:50:57.224Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/04/0c/46e32f7b158fb27aefd9dd8e55a39e7cf03e1cfeed99a6894f8640c076f9/cactus_schema-1.6.2.tar.gz", hash = "sha256:0810c13584ee279a4cfb2e55635136e140122596f63ff7dfe871b2cfcf9113cc", size = 13414, upload-time = "2026-12-02T01:38:43.719Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/ca/7580cc0de91c0b6b4a74359debb4a2a06328e0eeccb3229a8872407706dd/cactus_schema-1.5.0-py3-none-any.whl", hash = "sha256:cef97d0fa3c8ffd956cbccf6d92474b8682f5b43654626e2f4012e24d83501c8", size = 14257, upload-time = "2026-11-26T04:50:56.075Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/84/f68e5380cc76d0aef2f29d9062b71ed977a798ce09f9b22d78b45ad8a926/cactus_schema-1.6.2-py3-none-any.whl", hash = "sha256:d6d54e41a208700be16ba78d3260a1f84957b140afea3e93ce87f5727caba722", size = 15276, upload-time = "2026-12-02T01:38:42.358Z" },
 ]
 
 [[package]]
@@ -139,7 +139,7 @@ requires-dist = [
     { name = "assertical", marker = "extra == 'test'" },
     { name = "authlib" },
     { name = "bandit", marker = "extra == 'dev'" },
-    { name = "cactus-schema", specifier = "==1.5.0" },
+    { name = "cactus-schema", specifier = "==1.6.2" },
     { name = "cactus-test-definitions", marker = "extra == 'dev'", specifier = "==1.20.0" },
     { name = "coverage", marker = "extra == 'dev'" },
     { name = "flask" },

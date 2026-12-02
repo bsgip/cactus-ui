@@ -195,5 +195,13 @@
       "local_control_mode_status": "REMOTE",
       "manufacturer_status": "OK"
     }
-  }
+  },
+  "timestamp_finished": null,
+  "manual_action_history": [
+    {
+      "action": { "action_id": "set-max-w", "parameters": { "value": 4000 } },
+      "executed_at": "2026-06-17T05:01:00+00:00",
+      "error": null
+    }
+  ]
 }

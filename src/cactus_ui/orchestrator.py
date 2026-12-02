@@ -9,6 +9,7 @@ from os import environ as env
 from typing import Any
 
 import cactus_schema.orchestrator as orchestrator
+import cactus_schema.runner as runner
 import requests
 from dotenv import find_dotenv, load_dotenv
 
@@ -767,6 +768,66 @@ def admin_send_proceed(access_token: str, run_id: str) -> orchestrator.ProceedRe
         return body_data[0]
     else:
         return body_data
+
+
+def fetch_run_test_procedure(access_token: str, run_id: str) -> orchestrator.RunTestProcedureResponse | None:
+    """Fetches the test procedure (id + raw YAML definition) that underpins the specified run"""
+    uri = generate_uri(orchestrator.uri.RunTestProcedure.format(run_id=run_id))
+    response = safe_request("GET", uri, generate_headers(access_token), CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT)
+    if response is None or not is_success_response(response):
+        return None
+
+    body_data = orchestrator.RunTestProcedureResponse.from_json(response.text)
+    if isinstance(body_data, list):
+        return body_data[0]
+    return body_data
+
+
+# ----------------------------------------------------------------------------------
+#
+#  Sandbox functions
+#
+# ----------------------------------------------------------------------------------
+
+
+def fetch_sandbox_action_schemas(access_token: str) -> list[runner.ManualActionSchema] | None:
+    """Fetches the list of all manual actions (and their parameter schemas) that can be sent to a sandbox run"""
+    uri = generate_uri(orchestrator.uri.SandboxActionSchema)
+    response = safe_request("GET", uri, generate_headers(access_token), CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT)
+    if response is None or not is_success_response(response):
+        return None
+
+    body_data = runner.ManualActionSchema.from_json(response.text)
+    if not isinstance(body_data, list):
+        return [body_data]
+    return body_data
+
+
+def _manual_action_to_json(action: runner.ManualAction) -> dict[str, Any]:
+    """Serialises a ManualAction for the (FastAPI) orchestrator. The runner schema uses a plain JSONWizard whose
+    to_dict() camelCases field names - the orchestrator expects snake_case. to_dict() is still used so that parameter
+    values (eg datetimes) are encoded consistently."""
+    dumped = action.to_dict()
+    return {"action_id": action.action_id, "parameters": dumped["parameters"]}
+
+
+def send_sandbox_action(access_token: str, run_id: str, action: runner.ManualAction) -> ActionResult:
+    """Executes a manual action against the (sandbox) run. On failure, error_message will contain the orchestrator's
+    plaintext error (if available)"""
+    uri = generate_uri(orchestrator.uri.SandboxActionList.format(run_id=run_id))
+    response = safe_request(
+        "POST",
+        uri,
+        generate_headers(access_token),
+        CACTUS_ORCHESTRATOR_REQUEST_TIMEOUT_DEFAULT,
+        json=_manual_action_to_json(action),
+    )
+    if response is None:
+        return ActionResult(False, "Internal server error. Try again later.")
+    if not is_success_response(response):
+        error_text = response.text.strip() if response.text else ""
+        return ActionResult(False, error_text or "Failed to execute sandbox action.")
+    return ActionResult(True, None)
 
 
 # ----------------------------------------------------------------------------------

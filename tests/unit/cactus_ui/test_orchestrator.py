@@ -1,7 +1,9 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cactus_schema.orchestrator as orchestrator
+import cactus_schema.runner as runner
 import pytest
 from assertical.fake.generator import generate_class_instance
 from cactus_schema.orchestrator import CertificateResponse, RunGroupResponse
@@ -188,3 +190,103 @@ def test_assign_unassign_run_group_certificate(monkeypatch, assign: bool):
         assert ui_orchestrator.assign_run_group_certificate("token", 4, 9) is None
     else:
         assert ui_orchestrator.unassign_run_group_certificate("token", 4) is None
+
+
+def test_fetch_run_test_procedure(monkeypatch):
+    calls = []
+    body = {"test_procedure_id": "ALL-01", "yaml_definition": "Description: abc\n"}
+    monkeypatch.setattr(
+        ui_orchestrator,
+        "safe_request",
+        lambda method, url, headers, timeout, json=None: calls.append((method, url)) or FakeResponse(200, body),
+    )
+    assert ui_orchestrator.fetch_run_test_procedure("token", "12") == orchestrator.RunTestProcedureResponse(
+        test_procedure_id="ALL-01", yaml_definition="Description: abc\n"
+    )
+    assert calls == [("GET", ui_orchestrator.generate_uri("/run/12/test_procedure"))]
+
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: FakeResponse(404))
+    assert ui_orchestrator.fetch_run_test_procedure("token", "12") is None
+
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: None)
+    assert ui_orchestrator.fetch_run_test_procedure("token", "12") is None
+
+
+def test_fetch_sandbox_action_schemas(monkeypatch):
+    calls = []
+    body = [
+        {
+            "action_id": "set-limit",
+            "parameter_schema": {
+                "value": {"parameter_type": "number", "is_mandatory": True, "is_list": False},
+                "at": {"parameter_type": "datetime", "is_mandatory": False, "is_list": True},
+            },
+        },
+        {"action_id": "no-params", "parameter_schema": {}},
+    ]
+    monkeypatch.setattr(
+        ui_orchestrator,
+        "safe_request",
+        lambda method, url, headers, timeout, json=None: calls.append((method, url)) or FakeResponse(200, body),
+    )
+    result = ui_orchestrator.fetch_sandbox_action_schemas("token")
+    assert calls == [("GET", ui_orchestrator.generate_uri("/sandbox/action_schema"))]
+    assert result is not None
+    assert [r.action_id for r in result] == ["set-limit", "no-params"]
+    assert result[0].parameter_schema["value"] == runner.ParameterSchema(
+        parameter_type=runner.ParameterType.Number, is_mandatory=True, is_list=False
+    )
+    assert result[0].parameter_schema["at"].parameter_type == runner.ParameterType.DateTime
+    assert result[1].parameter_schema == {}
+
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: FakeResponse(200, []))
+    assert ui_orchestrator.fetch_sandbox_action_schemas("token") == []
+
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: FakeResponse(500))
+    assert ui_orchestrator.fetch_sandbox_action_schemas("token") is None
+
+
+def test_send_sandbox_action(monkeypatch):
+    calls = []
+    action = runner.ManualAction(
+        action_id="set-limit",
+        parameters={"value": 1.5, "flags": [True, False], "at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)},
+    )
+    monkeypatch.setattr(
+        ui_orchestrator,
+        "safe_request",
+        lambda method, url, headers, timeout, json=None: calls.append((method, url, json)) or FakeResponse(204),
+    )
+    assert ui_orchestrator.send_sandbox_action("token", "7", action) == ui_orchestrator.ActionResult(True, None)
+    assert calls == [
+        (
+            "POST",
+            ui_orchestrator.generate_uri("/sandbox/run/7/action"),
+            {
+                "action_id": "set-limit",
+                "parameters": {"value": 1.5, "flags": [True, False], "at": "2026-01-02T03:04:05Z"},
+            },
+        )
+    ]
+
+
+class FakeTextResponse(FakeResponse):
+    def __init__(self, status_code: int, text: str):
+        super().__init__(status_code)
+        self.text = text
+
+
+@pytest.mark.parametrize(
+    "response, expected_error",
+    [
+        (FakeTextResponse(400, "Unknown action 'abc'"), "Unknown action 'abc'"),
+        (FakeTextResponse(409, "  Run is not a sandbox run\n"), "Run is not a sandbox run"),
+        (FakeTextResponse(500, ""), "Failed to execute sandbox action."),
+        (None, "Internal server error. Try again later."),
+    ],
+)
+def test_send_sandbox_action_error(monkeypatch, response, expected_error):
+    monkeypatch.setattr(ui_orchestrator, "safe_request", lambda *a, **kw: response)
+    assert ui_orchestrator.send_sandbox_action(
+        "token", "7", runner.ManualAction(action_id="a", parameters={})
+    ) == ui_orchestrator.ActionResult(False, expected_error)

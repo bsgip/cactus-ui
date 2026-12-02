@@ -108,6 +108,9 @@ def check_runner_status(label: str, status: dict) -> None:
             check_keys(f"{label}.timeline.data_streams[]", ds, r.TimelineDataStreamEntry)
             for point in ds["data"]:
                 check_keys(f"{label}.timeline.data_streams[].data[]", point, r.DataStreamPoint)
+    for log in status["manual_action_history"]:
+        check_keys(f"{label}.manual_action_history[]", log, r.ManualActionLog)
+        check_keys(f"{label}.manual_action_history[].action", log["action"], r.ManualAction)
     edm = status["end_device_metadata"]
     if edm is not None:
         check_keys(f"{label}.end_device_metadata", edm, r.EndDeviceMetadata)
@@ -745,6 +748,14 @@ def main() -> None:
                 "manufacturer_status": "OK",
             },
         },
+        "timestamp_finished": None,
+        "manual_action_history": [
+            {
+                "action": {"action_id": "set-max-w", "parameters": {"value": 4000}},
+                "executed_at": "2026-06-17T05:01:00+00:00",
+                "error": None,
+            },
+        ],
     }
     check_runner_status("run_status_runner.json", runner_started)
     write("run_status_runner.json", runner_started)
@@ -773,6 +784,8 @@ def main() -> None:
         "request_history": [],
         "timeline": None,
         "end_device_metadata": None,
+        "timestamp_finished": None,
+        "manual_action_history": [],
     }
     check_runner_status("run_status_runner_initialised.json", runner_initialised)
     write("run_status_runner_initialised.json", runner_initialised)
