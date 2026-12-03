@@ -1,0 +1,29 @@
+/* Strong accent strip so a live run stands out above the procedure list. */
+.banner {
+  background: var(--accent-9);
+  color: var(--accent-contrast);
+  border-radius: var(--radius-3);
+  margin: 20px 0;
+}
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.muted {
+  opacity: 0.8;
+}
+
+.delete {
+  color: var(--accent-contrast);
+}
+
+.delete:hover {
+  background: rgb(255 255 255 / 0.2);
+}
