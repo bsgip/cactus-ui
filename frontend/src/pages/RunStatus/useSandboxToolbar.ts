@@ -7,6 +7,8 @@ import { formValuesFromAction, initialFormValues, type FormValues } from './sand
 const EXPANDED_KEY = 'cactus.sandboxToolbarExpanded';
 // Set once the toolbar has ever been opened - until then its collapsed tab pulses for attention.
 const SEEN_KEY = 'cactus.sandboxToolbarSeen';
+// The action_ids pinned to the top of the toolbar's list - shared by every run.
+const PINNED_KEY = 'cactus.sandboxPinnedActions';
 
 // Storage may be unavailable - every access is best-effort.
 function readFlag(key: string): boolean {
@@ -20,6 +22,25 @@ function readFlag(key: string): boolean {
 function writeFlag(key: string, value: boolean) {
   try {
     window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore - persistence is a convenience only.
+  }
+}
+
+function readPinned(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(PINNED_KEY) ?? '[]');
+    return new Set(
+      Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function writePinned(pinned: ReadonlySet<string>) {
+  try {
+    window.localStorage.setItem(PINNED_KEY, JSON.stringify([...pinned].sort()));
   } catch {
     // Ignore - persistence is a convenience only.
   }
@@ -43,6 +64,7 @@ export function useSandboxToolbar(enabled: boolean) {
   // Each action's last form values (by action_id), so an action can be re-executed without
   // re-entering them. In memory only - kept here so they survive collapsing the toolbar.
   const [formValues, setFormValues] = useState<Record<string, FormValues>>({});
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(readPinned);
 
   const setExpanded = (value: boolean) => {
     setExpandedState(value);
@@ -51,6 +73,13 @@ export function useSandboxToolbar(enabled: boolean) {
       setSeen(true);
       writeFlag(SEEN_KEY, true);
     }
+  };
+
+  const togglePinned = (actionId: string) => {
+    const next = new Set(pinned);
+    if (!next.delete(actionId)) next.add(actionId);
+    setPinned(next);
+    writePinned(next);
   };
 
   const setActionValues = (actionId: string, values: FormValues) =>
@@ -88,6 +117,8 @@ export function useSandboxToolbar(enabled: boolean) {
     openAction,
     formValues,
     setActionValues,
+    pinned,
+    togglePinned,
     rerunAvailability: (actionId: string): RerunAvailability =>
       !schemas ? 'loading' : findSchema(actionId) ? 'available' : 'unavailable',
     rerun,

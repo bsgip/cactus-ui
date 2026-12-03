@@ -587,10 +587,11 @@ describe('sandbox runs', () => {
       .getAllByRole('button')
       .map((b) => b.textContent)
       .filter((t) => t?.includes('der-control'));
+    // Alphabetical within their group, with no parameter counts
     expect(visible).toEqual([
-      'create-der-control5',
       'cancel-active-der-controls',
-      'set-default-der-control3',
+      'create-der-control',
+      'set-default-der-control',
     ]);
     expect(within(toolbar).queryByRole('button', { name: /^enable-steps/ })).toBeNull();
 
@@ -602,6 +603,80 @@ describe('sandbox runs', () => {
     await user.click(within(toolbar).getByRole('button', { name: 'Hide sandbox actions' }));
     expect(screen.queryByRole('region', { name: 'Sandbox actions' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('cactus.sandboxToolbarExpanded')).toBe('false');
+  });
+
+  it('lists the actions under their groups, and pins actions to the top across runs', async () => {
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const user = userEvent.setup();
+    const { unmount } = renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await within(toolbar).findByRole('button', { name: /^enable-steps/ });
+    const groupNames = () =>
+      within(toolbar)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label'));
+    const actionsIn = (group: string) =>
+      within(within(toolbar).getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+        .filter((t) => t);
+    expect(groupNames()).toEqual(['DERControl', 'Test Flow', 'Utility Server']);
+    expect(actionsIn('DERControl')).toEqual([
+      'cancel-active-der-controls',
+      'create-der-control',
+      'set-default-der-control',
+    ]);
+
+    // Pinning moves an action to the top; a group with nothing left loses its header
+    await user.click(within(toolbar).getByRole('button', { name: 'Pin enable-steps' }));
+    await user.click(within(toolbar).getByRole('button', { name: 'Pin create-der-control' }));
+    expect(groupNames()).toEqual(['Pinned', 'DERControl', 'Utility Server']);
+    expect(actionsIn('Pinned')).toEqual(['create-der-control', 'enable-steps']);
+    expect(actionsIn('DERControl')).toEqual([
+      'cancel-active-der-controls',
+      'set-default-der-control',
+    ]);
+    expect(within(toolbar).getByRole('button', { name: 'Pin enable-steps' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    // Pins are remembered for every run
+    unmount();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+    const reloaded = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await within(reloaded).findByRole('button', { name: /^enable-steps/ });
+    expect(
+      within(within(reloaded).getByRole('group', { name: 'Pinned' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+        .filter((t) => t)
+    ).toEqual(['create-der-control', 'enable-steps']);
+
+    // Unpinning returns it to its group
+    await user.click(within(reloaded).getByRole('button', { name: 'Pin create-der-control' }));
+    await user.click(within(reloaded).getByRole('button', { name: 'Pin enable-steps' }));
+    expect(within(reloaded).queryByRole('group', { name: 'Pinned' })).toBeNull();
+    expect(window.localStorage.getItem('cactus.sandboxPinnedActions')).toBe('[]');
+  });
+
+  it('lists mandatory parameters before optional ones, each alphabetical', async () => {
+    window.localStorage.setItem('cactus.sandboxToolbarExpanded', 'true');
+    const user = userEvent.setup();
+    renderRunStatus(`/run/${SANDBOX_RUN_ID}`);
+
+    const toolbar = await screen.findByRole('region', { name: 'Sandbox actions' });
+    await user.click(await within(toolbar).findByRole('button', { name: /^create-der-control/ }));
+    const form = await screen.findByRole('form', { name: 'Execute create-der-control' });
+    const fieldOrder = ['duration_seconds', 'start', 'opModConnect', 'opModExpLimW', 'tag'];
+    const fields = fieldOrder.map((name) => within(form).getByLabelText(name));
+    for (let i = 1; i < fields.length; i++) {
+      expect(
+        fields[i - 1].compareDocumentPosition(fields[i]) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+    expect(within(form).getByText('Optional')).toBeInTheDocument();
   });
 
   it('builds a typed form from the schema, validates it, and executes the action', async () => {
