@@ -12,12 +12,20 @@ import {
   TextField,
   Tooltip,
 } from '@radix-ui/themes';
-import { IconChevronLeft, IconCircleCheck, IconFlask, IconSearch } from '@tabler/icons-react';
+import {
+  IconChevronLeft,
+  IconCircleCheck,
+  IconFlask,
+  IconPin,
+  IconPinFilled,
+  IconSearch,
+} from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { ManualActionSchema } from '../../api/types';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { SandboxActionForm } from './SandboxActionForm';
+import { sectionActions } from './sandboxActionGroups';
 import styles from './sandboxToolbar.module.css';
 import type { SandboxToolbarState } from './useSandboxToolbar';
 
@@ -102,7 +110,16 @@ function ActionList({
   schemas: ManualActionSchema[];
   state: SandboxToolbarState;
 }) {
-  const { filter, setFilter, openActionId, openAction, formValues, setActionValues } = state;
+  const {
+    filter,
+    setFilter,
+    openActionId,
+    openAction,
+    formValues,
+    setActionValues,
+    pinned,
+    togglePinned,
+  } = state;
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement>(null);
   const [lastExecuted, setLastExecuted] = useState<string | null>(null);
@@ -127,6 +144,7 @@ function ActionList({
   const filtered = needle
     ? schemas.filter((s) => s.action_id.toLowerCase().includes(needle))
     : schemas;
+  const sections = sectionActions(filtered, pinned);
 
   const onExecuted = (actionId: string) => {
     openAction(null);
@@ -169,51 +187,69 @@ function ActionList({
               {schemas.length === 0 ? 'No actions are available.' : 'No matching actions.'}
             </Text>
           )}
-          {filtered.map((schema) => {
-            const parameterCount = Object.keys(schema.parameter_schema).length;
-            return (
-              <Popover.Root
-                key={schema.action_id}
-                open={openActionId === schema.action_id}
-                onOpenChange={(open) => openAction(open ? schema : null)}
-              >
-                <Popover.Trigger>
-                  <Button
-                    variant="ghost"
-                    className={styles.actionButton}
-                    data-action-id={schema.action_id}
-                  >
-                    <Text truncate>{schema.action_id}</Text>
-                    {parameterCount > 0 && (
-                      <Badge
-                        size="1"
-                        color="gray"
-                        aria-label={`${parameterCount} parameter${parameterCount === 1 ? '' : 's'}`}
+          {sections.map(({ group, schemas: sectionSchemas }) => (
+            <Flex
+              key={group ?? 'pinned'}
+              direction="column"
+              gap="1"
+              role="group"
+              aria-label={group ?? 'Pinned'}
+            >
+              <Text as="div" size="1" color="gray" className={styles.groupHeader} aria-hidden>
+                {group ?? 'Pinned'}
+              </Text>
+              {sectionSchemas.map((schema) => {
+                const isPinned = pinned.has(schema.action_id);
+                return (
+                  <Flex key={schema.action_id} align="center" gap="1" className={styles.actionRow}>
+                    <Popover.Root
+                      open={openActionId === schema.action_id}
+                      onOpenChange={(open) => openAction(open ? schema : null)}
+                    >
+                      <Popover.Trigger>
+                        <Button
+                          variant="ghost"
+                          className={styles.actionButton}
+                          data-action-id={schema.action_id}
+                        >
+                          <Text truncate>{schema.action_id}</Text>
+                        </Button>
+                      </Popover.Trigger>
+                      <Popover.Content
+                        side="right"
+                        align="start"
+                        width="380px"
+                        maxWidth="90vw"
+                        aria-label={schema.action_id}
                       >
-                        {parameterCount}
-                      </Badge>
-                    )}
-                  </Button>
-                </Popover.Trigger>
-                <Popover.Content
-                  side="right"
-                  align="start"
-                  width="380px"
-                  maxWidth="90vw"
-                  aria-label={schema.action_id}
-                >
-                  <SandboxActionForm
-                    runId={runId}
-                    schema={schema}
-                    values={formValues[schema.action_id] ?? {}}
-                    onValuesChange={(values) => setActionValues(schema.action_id, values)}
-                    onExecuted={() => onExecuted(schema.action_id)}
-                    onCancel={() => openAction(null)}
-                  />
-                </Popover.Content>
-              </Popover.Root>
-            );
-          })}
+                        <SandboxActionForm
+                          runId={runId}
+                          schema={schema}
+                          values={formValues[schema.action_id] ?? {}}
+                          onValuesChange={(values) => setActionValues(schema.action_id, values)}
+                          onExecuted={() => onExecuted(schema.action_id)}
+                          onCancel={() => openAction(null)}
+                        />
+                      </Popover.Content>
+                    </Popover.Root>
+                    <Tooltip content={isPinned ? 'Unpin' : 'Pin to top'} side="right">
+                      <IconButton
+                        size="1"
+                        variant="ghost"
+                        color="gray"
+                        className={isPinned ? styles.pinned : styles.pin}
+                        aria-label={`Pin ${schema.action_id}`}
+                        aria-pressed={isPinned}
+                        onClick={() => togglePinned(schema.action_id)}
+                      >
+                        {isPinned ? <IconPinFilled size={14} /> : <IconPin size={14} />}
+                      </IconButton>
+                    </Tooltip>
+                  </Flex>
+                );
+              })}
+            </Flex>
+          ))}
         </Flex>
       </ScrollArea>
     </>

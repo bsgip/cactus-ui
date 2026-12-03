@@ -7,6 +7,7 @@ import {
   Flex,
   IconButton,
   Select,
+  Separator,
   Text,
   TextField,
 } from '@radix-ui/themes';
@@ -28,6 +29,9 @@ import {
 // Radix Select can't use '' as an item value - the "not set" option of an optional boolean.
 const UNSET = '__unset__';
 
+const byName = ([a]: [string, ParameterSchema], [b]: [string, ParameterSchema]) =>
+  a.localeCompare(b);
+
 // A form generated from a ManualActionSchema - one typed input per parameter - that executes
 // the action against the run. Values are controlled by the caller so they outlive the form
 // (the toolbar remembers them, making it easy to re-execute an action).
@@ -48,6 +52,9 @@ export function SandboxActionForm({
 }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const parameters = Object.entries(schema.parameter_schema);
+  // Mandatory parameters first, then the optional ones - each alphabetical.
+  const mandatory = parameters.filter(([, p]) => p.is_mandatory).sort(byName);
+  const optional = parameters.filter(([, p]) => !p.is_mandatory).sort(byName);
 
   const executeMutation = useMutation({
     mutationFn: (params: Record<string, unknown>) =>
@@ -63,6 +70,17 @@ export function SandboxActionForm({
       return next;
     });
   };
+
+  const renderField = ([name, param]: [string, ParameterSchema]) => (
+    <ParameterField
+      key={name}
+      name={name}
+      param={param}
+      value={values[name]}
+      error={errors[name]}
+      onChange={(value) => setValue(name, value)}
+    />
+  );
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -88,16 +106,17 @@ export function SandboxActionForm({
           </Text>
         ) : (
           <Flex direction="column" gap="3" style={{ maxHeight: '55vh', overflowY: 'auto' }} pr="1">
-            {parameters.map(([name, param]) => (
-              <ParameterField
-                key={name}
-                name={name}
-                param={param}
-                value={values[name]}
-                error={errors[name]}
-                onChange={(value) => setValue(name, value)}
-              />
-            ))}
+            {mandatory.map(renderField)}
+            {mandatory.length > 0 && optional.length > 0 && (
+              <Flex align="center" gap="2" aria-hidden>
+                <Separator size="4" style={{ flex: 1 }} />
+                <Text size="1" color="gray">
+                  Optional
+                </Text>
+                <Separator size="4" style={{ flex: 1 }} />
+              </Flex>
+            )}
+            {optional.map(renderField)}
           </Flex>
         )}
 
