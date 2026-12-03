@@ -19,7 +19,7 @@ const emptyPage = {
 };
 
 describe('runs page', () => {
-  it('shows active runs by default with the run group header', async () => {
+  it('shows active run banners under the run group header', async () => {
     renderApp('/group/1/runs');
 
     expect(await screen.findByRole('heading', { name: 'Runs for' })).toBeInTheDocument();
@@ -27,13 +27,23 @@ describe('runs page', () => {
 
     // Two run groups in the fixture -> the active group renders as a dropdown button
     expect(await screen.findByRole('button', { name: 'Battery Mk1' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Active Runs' })).toBeInTheDocument();
 
-    // Active runs from the fixture, linking to the (Flask) run status page
-    const run = activeRunsFixture.items[0];
-    const link = await screen.findByRole('link', { name: String(run.run_id) });
-    expect(link).toHaveAttribute('href', `/run/${run.run_id}`);
-    expect(within(link.closest('tr')!).getByText(run.status)).toBeInTheDocument();
+    // One banner per active run, linking to the run status page with a delete control and
+    // no lifecycle buttons
+    for (const run of activeRunsFixture.items) {
+      const banner = await screen.findByRole('status', { name: `Active run ${run.run_id}` });
+      expect(within(banner).getByRole('link', { name: `Run ${run.run_id}` })).toHaveAttribute(
+        'href',
+        `/run/${run.run_id}`
+      );
+      expect(within(banner).getByText(/^Started /)).toBeInTheDocument();
+      expect(
+        within(banner).getByRole('button', { name: `Delete run ${run.run_id}` })
+      ).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finalise' })).not.toBeInTheDocument();
+    expect(screen.getByText('Select a test procedure to view its runs.')).toBeInTheDocument();
 
     // The compliance summary link goes to the React run group page
     expect(screen.getByRole('link', { name: /Compliance for/ })).toHaveAttribute(
@@ -64,9 +74,10 @@ describe('runs page', () => {
     expect(within(registrationHeader).getByText('6')).toBeInTheDocument();
     expect(within(registrationHeader).queryByText('7')).not.toBeInTheDocument();
 
-    // ALL-01 has 3 runs, latest passing -> badge shows the count
+    // ALL-01 has 3 runs, latest passing -> badge shows the count, alongside its description
     const all01 = await screen.findByRole('button', { name: /ALL-01/ });
     expect(within(all01).getByText('3')).toBeInTheDocument();
+    expect(within(all01).getByText('Discovery with Out-of-Band Registration')).toBeInTheDocument();
 
     await user.click(all01);
 
@@ -81,12 +92,34 @@ describe('runs page', () => {
     const downloadButtons = await screen.findAllByRole('link', { name: 'Download' });
     expect(downloadButtons[0]).toHaveAttribute('href', '/run/120/artifact');
     expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Delete run/ })).toHaveLength(
-      procedureRunsFixture.items.length
-    );
+    // (the active run banners carry their own Delete controls, so scope to the table)
+    expect(
+      within(screen.getByRole('table')).getAllByRole('button', { name: /Delete run/ })
+    ).toHaveLength(procedureRunsFixture.items.length);
 
     // Run 120 carries a warning in the fixture -> amber badge with the count
     expect(screen.getByLabelText('1 warning')).toBeInTheDocument();
+  });
+
+  it('filters procedures by id or description text', async () => {
+    const user = userEvent.setup();
+    renderApp('/group/1/runs');
+
+    const filter = await screen.findByRole('textbox', { name: 'Filter procedures' });
+    expect(await screen.findByRole('button', { name: /ALL-01/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ALL-02/ })).toBeInTheDocument();
+
+    await user.type(filter, 'out-of-band');
+    expect(screen.getByRole('button', { name: /ALL-01/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ALL-02/ })).not.toBeInTheDocument();
+
+    await user.clear(filter);
+    await user.type(filter, 'all-02');
+    expect(screen.getByRole('button', { name: /ALL-02/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ALL-01/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(screen.getByRole('button', { name: /ALL-01/ })).toBeInTheDocument();
   });
 
   it('filters procedures by compliance class', async () => {
@@ -118,28 +151,39 @@ describe('runs page', () => {
     const user = userEvent.setup();
     renderApp('/admin/group/1/runs');
 
-    // Active runs: admins see the status-appropriate action buttons, but disabled
-    // (started -> Finalise, initialised -> Start)
-    expect(await screen.findByRole('button', { name: 'Finalise' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    // Active run banners link to the admin run status page and offer no delete
+    expect(await screen.findByRole('link', { name: 'Run 123' })).toHaveAttribute(
+      'href',
+      '/admin/run/123'
+    );
     expect(screen.queryByRole('button', { name: /Delete run/ })).not.toBeInTheDocument();
-
-    // Admin run links target the admin run status page
-    expect(screen.getByRole('link', { name: '123' })).toHaveAttribute('href', '/admin/run/123');
 
     // Selecting a procedure: New Test Run is shown but disabled, Download uses the
     // admin artifact route
     await user.click(await screen.findByRole('button', { name: /ALL-01/ }));
     const downloadButtons = await screen.findAllByRole('link', { name: 'Download' });
     expect(downloadButtons[0]).toHaveAttribute('href', '/admin/run/120/artifact');
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'New Test Run' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Custom Test / Sandbox' })).toBeDisabled();
   });
 
-  it('shows the empty state when no runs are returned', async () => {
+  it('shows no banners when there are no active runs', async () => {
     server.use(http.get('/api/group/:id/active_runs', () => HttpResponse.json(emptyPage)));
     renderApp('/group/1/runs');
 
+    expect(await screen.findByRole('button', { name: /ALL-01/ })).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: /Active run/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state when a procedure has no runs', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get('/api/group/:id/procedure_runs/:procedureId', () => HttpResponse.json(emptyPage))
+    );
+    renderApp('/group/1/runs');
+
+    await user.click(await screen.findByRole('button', { name: /ALL-01/ }));
     expect(await screen.findByText('No runs were returned.')).toBeInTheDocument();
   });
 
@@ -252,7 +296,7 @@ describe('last viewed run group', () => {
   it('does not record run groups viewed from the admin view', async () => {
     renderApp('/admin/group/2/runs');
 
-    expect(await screen.findByRole('heading', { name: 'Active Runs' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Run 123' })).toBeInTheDocument();
     expect(getLastRunGroupId()).toBeNull();
   });
 

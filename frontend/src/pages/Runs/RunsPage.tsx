@@ -19,13 +19,15 @@ import { PageSpinner } from '../../components/PageSpinner';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useSession } from '../../hooks/useSession';
 import { setLastRunGroupId } from '../../utils/lastRunGroup';
+import { ActiveRunBanner } from './ActiveRunBanner';
 import { ProcedureList } from './ProcedureList';
 import { RunsTable, type PendingRunAction } from './RunsTable';
 import { SandboxPopover } from './SandboxPopover';
 
-export type RunsSelection =
-  | { kind: 'active' }
-  | { kind: 'procedure'; id: string; description: string };
+export interface RunsSelection {
+  id: string;
+  description: string;
+}
 
 const POLL_INTERVAL_MS = 10_000;
 const LIVE_STATUSES = new Set(['initialised', 'started', 'provisioning']);
@@ -40,11 +42,11 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
 
-  const [selection, setSelection] = useState<RunsSelection>({ kind: 'active' });
+  const [selection, setSelection] = useState<RunsSelection | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelection({ kind: 'active' });
+    setSelection(null);
     setActionError(null);
   }, [runGroupId, isAdminView]);
 
@@ -68,23 +70,20 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
     queryFn: () => fetchProcedureSummaries(runGroupId, isAdminView),
   });
 
+  // Always polled: drives the active run banners above the procedure list.
+  const activeRunsQuery = useQuery({
+    queryKey: ['runs', runGroupId, 'active', isAdminView],
+    queryFn: () => fetchActiveRuns(runGroupId, isAdminView),
+    refetchInterval: POLL_INTERVAL_MS,
+  });
+
+  const selectedId = selection?.id;
   const runsQuery = useQuery({
-    queryKey: [
-      'runs',
-      runGroupId,
-      selection.kind === 'active' ? 'active' : selection.id,
-      isAdminView,
-    ],
-    queryFn: () =>
-      selection.kind === 'active'
-        ? fetchActiveRuns(runGroupId, isAdminView)
-        : fetchProcedureRuns(runGroupId, selection.id, isAdminView),
-    // Poll while something can still change: always on the Active Runs view, otherwise
-    // only while the listed runs contain a live one.
+    queryKey: ['runs', runGroupId, selectedId, isAdminView],
+    queryFn: () => fetchProcedureRuns(runGroupId, selectedId!, isAdminView),
+    enabled: selectedId !== undefined,
+    // Poll only while the listed runs contain a live one.
     refetchInterval: (query) => {
-      if (selection.kind === 'active') {
-        return POLL_INTERVAL_MS;
-      }
       const items = query.state.data?.items;
       return items?.some((r) => LIVE_STATUSES.has(r.status)) ? POLL_INTERVAL_MS : false;
     },
@@ -185,6 +184,20 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
 
       <Separator size="4" mb="3" />
 
+      {activeRunsQuery.error ? (
+        <ErrorAlert message={activeRunsQuery.error.message} />
+      ) : (
+        activeRunsQuery.data?.items.map((run) => (
+          <ActiveRunBanner
+            key={run.run_id}
+            run={run}
+            isAdminView={isAdminView}
+            isDeleting={pendingAction?.kind === 'delete' && pendingAction.runId === run.run_id}
+            onDelete={(runId) => deleteMutation.mutate(runId)}
+          />
+        ))
+      )}
+
       <Flex gap="3" align="start">
         <Box style={{ width: 400, minWidth: 200, maxHeight: '70vh', overflow: 'auto' }}>
           {summariesQuery.isPending ? (
@@ -201,52 +214,52 @@ export function RunsPage({ isAdminView }: { isAdminView: boolean }) {
         </Box>
 
         <Box style={{ flex: 1 }}>
-          <Flex justify="between" align="start" py="1">
-            {selection.kind === 'active' ? (
-              <Heading as="h4" size="4">
-                Active Runs
-              </Heading>
-            ) : (
-              <div>
-                <Heading as="h4" size="4">
-                  <Link asChild>
-                    <RouterLink to={`/procedure/${selection.id}`}>{selection.id}</RouterLink>
-                  </Link>
-                </Heading>
-                <Text as="div" size="2" color="gray" mt="1">
-                  {selection.description}
-                </Text>
-              </div>
-            )}
-            {selection.kind === 'procedure' && (
-              <Box>
-                {/* Admins shouldn't be starting runs for other users: shown but disabled. */}
-                <Button
-                  // An explicit `disabled` overrides Radix's loading => disabled default
-                  disabled={isAdminView || initMutation.isPending}
-                  onClick={() => initMutation.mutate(selection.id)}
-                  loading={initMutation.isPending}
-                >
-                  New Test Run
-                </Button>
-                <Text as="div" size="1" color="gray" mt="1">
-                  May take up to 30s to initialize
-                </Text>
+          {selection === null ? (
+            <Text as="div" color="gray" mt="1">
+              Select a test procedure to view its runs.
+            </Text>
+          ) : (
+            <>
+              <Flex justify="between" align="start" py="1">
+                <div>
+                  <Heading as="h4" size="4">
+                    <Link asChild>
+                      <RouterLink to={`/procedure/${selection.id}`}>{selection.id}</RouterLink>
+                    </Link>
+                  </Heading>
+                  <Text as="div" size="2" color="gray" mt="1">
+                    {selection.description}
+                  </Text>
+                </div>
+                <Box>
+                  {/* Admins shouldn't be starting runs for other users: shown but disabled. */}
+                  <Button
+                    // An explicit `disabled` overrides Radix's loading => disabled default
+                    disabled={isAdminView || initMutation.isPending}
+                    onClick={() => initMutation.mutate(selection.id)}
+                    loading={initMutation.isPending}
+                  >
+                    New Test Run
+                  </Button>
+                  <Text as="div" size="1" color="gray" mt="1">
+                    May take up to 30s to initialize
+                  </Text>
+                </Box>
+              </Flex>
+              <Box style={{ maxHeight: '70vh', overflow: 'auto' }}>
+                <RunsTable
+                  runs={runsQuery.data?.items}
+                  isPending={runsQuery.isPending}
+                  error={runsQuery.error}
+                  isAdminView={isAdminView}
+                  pendingAction={pendingAction}
+                  onStart={(runId) => startMutation.mutate(runId)}
+                  onFinalise={(runId) => finaliseMutation.mutate(runId)}
+                  onDelete={(runId) => deleteMutation.mutate(runId)}
+                />
               </Box>
-            )}
-          </Flex>
-          <Box style={{ maxHeight: '70vh', overflow: 'auto' }}>
-            <RunsTable
-              runs={runsQuery.data?.items}
-              isPending={runsQuery.isPending}
-              error={runsQuery.error}
-              isAdminView={isAdminView}
-              pendingAction={pendingAction}
-              onStart={(runId) => startMutation.mutate(runId)}
-              onFinalise={(runId) => finaliseMutation.mutate(runId)}
-              onDelete={(runId) => deleteMutation.mutate(runId)}
-            />
-          </Box>
+            </>
+          )}
         </Box>
       </Flex>
     </>

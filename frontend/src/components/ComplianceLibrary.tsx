@@ -24,7 +24,9 @@ interface ComplianceLibraryProps {
   // Playlists toggles membership (checkbox); Runs picks one procedure (no checkbox).
   showCheckbox?: boolean;
   columns?: '1' | '2';
-  // Rendered above the filter header — used by Runs for the "Active Runs" entry.
+  // Show each item's description inline (muted, truncated) after its id.
+  showDescription?: boolean;
+  // Rendered above the filter header — used by Runs for the procedure text filter.
   topContent?: ReactNode;
   // Value shown in each category header's count badge, given the category's visible items.
   // Defaults to the number of items; Runs overrides it to total the runs instead.
@@ -55,6 +57,7 @@ export function ComplianceLibrary({
   onSelect,
   showCheckbox = false,
   columns = '1',
+  showDescription = false,
   topContent,
   categoryCount = (items) => items.length,
 }: ComplianceLibraryProps) {
@@ -130,15 +133,27 @@ export function ComplianceLibrary({
                     className={`${styles.cell} ${selected ? styles.cellSelected : ''}`}
                   >
                     <Flex gap="2" align="center" justify="between">
-                      <Flex gap="2" align="center" style={{ minWidth: 0 }}>
+                      <Flex gap="2" align="center" style={{ minWidth: 0, flex: 1 }}>
                         {showCheckbox && (
                           <span className={`${styles.box} ${selected ? styles.boxChecked : ''}`}>
                             {selected && <IconCheck size={11} stroke={3} />}
                           </span>
                         )}
-                        <Text as="span" size="2" truncate weight={selected ? 'medium' : 'regular'}>
+                        <Text
+                          as="span"
+                          size="2"
+                          truncate
+                          weight={selected ? 'medium' : 'regular'}
+                          // The id wins the space; the description truncates first.
+                          style={showDescription ? { flexShrink: 0 } : undefined}
+                        >
                           {item.id}
                         </Text>
+                        {showDescription && item.description && (
+                          <Text as="span" size="1" color="gray" truncate style={{ minWidth: 0 }}>
+                            {item.description}
+                          </Text>
+                        )}
                       </Flex>
                       {item.badge}
                     </Flex>
