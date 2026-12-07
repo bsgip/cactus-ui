@@ -46,12 +46,14 @@ export function RunActionsPanel({
                 Download Artifacts
               </a>
             </Button>
-            {isAdminView && <Button asChild size="3" color='red'>
-              <a href={`${adminPrefix}/run/${runId}/regenerate_artifact`}>
-                <IconRecycle size={16} />
-                Regenerate Report
-              </a>
-            </Button>}
+            {isAdminView && (
+              <Button asChild size="3" color="red">
+                <a href={`${adminPrefix}/run/${runId}/regenerate_artifact`}>
+                  <IconRecycle size={16} />
+                  Regenerate Report
+                </a>
+              </Button>
+            )}
             {!isImmediateStart && <ActivePowerChart runId={runId} adminPrefix={adminPrefix} />}
             {nextPlaylistRunId && (
               <Button asChild size="3" color="green" ml="auto">
@@ -67,8 +69,8 @@ export function RunActionsPanel({
         <Flex direction="column" gap="3" align="start">
           <Box>
             <Text as="p" color="amber">
-              There are <b>no artifacts</b> recorded for this run due to an unexpected error
-              during finalisation.
+              There are <b>no artifacts</b> recorded for this run due to an unexpected error during
+              finalisation.
             </Text>
             <Text as="p">
               Please try re-running the test. If the problem persists contact support:{' '}

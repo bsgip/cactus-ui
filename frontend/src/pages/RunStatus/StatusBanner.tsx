@@ -50,7 +50,9 @@ export function StatusBanner({ stepStatus, warningCount }: Props) {
             : 'No active step'}
       </span>
       {warningCount > 0 && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--amber-9)' }}>
+        <span
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--amber-9)' }}
+        >
           <IconAlertTriangle size={16} /> {warningCount} warning{warningCount === 1 ? '' : 's'}
         </span>
       )}

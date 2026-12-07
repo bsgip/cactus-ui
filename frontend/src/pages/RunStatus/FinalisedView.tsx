@@ -12,13 +12,7 @@ interface Props {
 }
 
 // Tinted alert box (Radix has no Alert; Callout can't hold buttons/multi-paragraph cleanly).
-function AlertBox({
-  color,
-  children,
-}: {
-  color: 'red' | 'gray';
-  children: React.ReactNode;
-}) {
+function AlertBox({ color, children }: { color: 'red' | 'gray'; children: React.ReactNode }) {
   return (
     <Box
       role="alert"
@@ -37,14 +31,7 @@ function AlertBox({
 // The non-live run view: Not Found / Skipped / Finalised.
 // Finalised runs offer an artifact download (browser-native GET route) and, unless this is
 // an immediate-start procedure, an optional Active Power Chart with a video-start offset.
-export function FinalisedView({
-  runId,
-  run,
-  nextPlaylistRunId,
-  supportEmail,
-  isAdminView,
-}: Props) {
-  
+export function FinalisedView({ runId, run, nextPlaylistRunId, supportEmail, isAdminView }: Props) {
   const runStatus = run?.status ?? null;
   const runLabel = run?.is_sandbox ? 'Sandbox Run' : 'Run';
   const runHasArtifacts = run?.has_artifacts ?? null;
