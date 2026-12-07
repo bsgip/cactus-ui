@@ -1,4 +1,4 @@
-import { Callout, Card, Heading } from '@radix-ui/themes';
+import { Callout, Card, Heading, Text } from '@radix-ui/themes';
 import {
   Chart as ChartJS,
   Legend,
@@ -182,6 +182,10 @@ export function TimelineChart({ timeline, stepStatus, requestHistory, timestampS
       <Heading as="h5" size="3" mb="1">
         Timeline
       </Heading>
+      <Text as="p" size="1" color="gray" mb="1">
+        Control limits and device max lines are import positive. Site Power is import positive;
+        Device Power is generation positive (load negative).
+      </Text>
       <Line ref={mainRef} data={{ datasets }} options={mainOptions} />
       <div style={{ marginTop: 10 }}>
         <Line ref={activityRef} data={{ datasets: activityDatasets }} options={activityOptions} />

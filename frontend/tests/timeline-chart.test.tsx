@@ -92,6 +92,48 @@ describe('convertDataStreamsToChartJs', () => {
       { x: 80, y: 9 },
     ]);
   });
+
+  it('shows site power import positive and device power generation positive', () => {
+    const datasets = convertDataStreamsToChartJs(
+      [
+        {
+          label: 'Site Power',
+          stepped: false,
+          dashed: false,
+          data: [{ watts: 1000, offset: '0s' }], // Site importing 1kW
+        },
+        {
+          label: 'Device Power',
+          stepped: false,
+          dashed: false,
+          data: [
+            { watts: 1000, offset: '0s' }, // Device loading 1kW (import positive from the runner)
+            { watts: -3000, offset: '0m20s' }, // Device generating 3kW
+            { watts: 0, offset: '0m40s' },
+            { watts: null, offset: '1m0s' },
+          ],
+        },
+      ],
+      0
+    );
+    expect(datasets.map((d) => d.label)).toEqual([
+      'Site Power (import +)',
+      'Device Power (generation +)',
+    ]);
+    expect(datasets[0].data.map((p) => p.y)).toEqual([1000, 1000]);
+    expect(datasets[1].data.map((p) => p.y)).toEqual([-1000, -1000, 3000, 3000, 0, 0, null, null]);
+    expect(Object.is(datasets[1].data[4].y, -0)).toBe(false);
+  });
+
+  it('colours power streams by their runner label', () => {
+    const streams = [
+      { label: 'Site Power', stepped: false, dashed: false, data: [] },
+      { label: 'Device Power', stepped: false, dashed: false, data: [] },
+      { label: '/derp/1 opModExpLimW', stepped: true, dashed: false, data: [] },
+    ];
+    const colors = convertDataStreamsToChartJs(streams, 0).map((d) => d.borderColor);
+    expect(new Set(colors).size).toBe(3);
+  });
 });
 
 describe('createChartAnnotations', () => {

@@ -79,7 +79,9 @@ export function RunSummaryPanel({ run }: Props) {
           </Table.Row>
           <Table.Row>
             <Table.RowHeaderCell>Certificate</Table.RowHeaderCell>
-            <Table.Cell>{run.is_device_cert ? 'Device certificate' : 'Aggregator certificate'}</Table.Cell>
+            <Table.Cell>
+              {run.is_device_cert ? 'Device certificate' : 'Aggregator certificate'}
+            </Table.Cell>
           </Table.Row>
           <Table.Row>
             <Table.RowHeaderCell>Compliance Classes</Table.RowHeaderCell>

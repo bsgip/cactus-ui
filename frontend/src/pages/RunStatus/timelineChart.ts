@@ -114,6 +114,19 @@ export function calculateMaxTime(
   return currentMax;
 }
 
+// The runner reports every timeline stream import positive. Measured power streams (keyed on the
+// runner's label) are re-signed for display: site import positive, device generation positive
+// (load negative). The legend/tooltip label states the convention used.
+export const POWER_STREAM_DISPLAY: Record<string, { sign: number; label: string }> = {
+  'Site Power': { sign: 1, label: 'Site Power (import +)' },
+  'Device Power': { sign: -1, label: 'Device Power (generation +)' },
+};
+
+function displayWatts(watts: number | null, sign: number): number | null {
+  if (watts == null) return null;
+  return watts === 0 ? 0 : sign * watts; // Avoid -0 (rendered as "-0" in tooltips)
+}
+
 export function convertDataStreamsToChartJs(
   dataStreams: TimelineDataStreamEntry[],
   basisOffsetSeconds: number
@@ -124,6 +137,8 @@ export function convertDataStreamsToChartJs(
   const orderedLabels = [...new Set(dataStreams.map((ds) => ds.label))].sort();
 
   return dataStreams.map((ds) => {
+    const display = POWER_STREAM_DISPLAY[ds.label];
+    const sign = display?.sign ?? 1;
     const sortedData = [...ds.data].sort(
       (a, b) => parseOffsetSeconds(a.offset) - parseOffsetSeconds(b.offset)
     );
@@ -132,26 +147,27 @@ export function convertDataStreamsToChartJs(
     sortedData.forEach((point, index) => {
       const startX = parseOffsetSeconds(point.offset) + basisOffsetSeconds;
       const endX = startX + 20;
+      const y = displayWatts(point.watts, sign);
 
-      expandedData.push({ x: startX, y: point.watts });
+      expandedData.push({ x: startX, y });
 
       if (index < sortedData.length - 1) {
         const nextStartX = parseOffsetSeconds(sortedData[index + 1].offset) + basisOffsetSeconds;
         // Add an end point only when there's a gap to the next segment; otherwise carry the
         // value to where the next segment begins so contiguous segments stay connected.
         if (nextStartX > endX) {
-          expandedData.push({ x: endX, y: point.watts });
+          expandedData.push({ x: endX, y });
         } else {
-          expandedData.push({ x: nextStartX, y: point.watts });
+          expandedData.push({ x: nextStartX, y });
         }
       } else {
-        expandedData.push({ x: endX, y: point.watts });
+        expandedData.push({ x: endX, y });
       }
     });
 
     const color = getStepColor(orderedLabels.indexOf(ds.label));
     return {
-      label: ds.label,
+      label: display?.label ?? ds.label,
       data: expandedData,
       borderColor: color,
       backgroundColor: color,
