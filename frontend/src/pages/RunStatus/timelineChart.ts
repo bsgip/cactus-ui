@@ -114,12 +114,14 @@ export function calculateMaxTime(
   return currentMax;
 }
 
-// The runner reports every timeline stream import positive. Measured power streams (keyed on the
-// runner's label) are re-signed for display: site import positive, device generation positive
-// (load negative). The legend/tooltip label states the convention used.
+// The runner reports measured power streams as the client reported them (only a REVERSE
+// flowDirection inverts the sign) - which CSIP-AUS requires to be site import positive and device
+// generation positive (load negative). The site/device location has no bearing on how the runner
+// signs a reading. Measured power streams (keyed on the runner's label) are re-signed here for
+// display only - the legend/tooltip label states the convention used.
 export const POWER_STREAM_DISPLAY: Record<string, { sign: number; label: string }> = {
   'Site Power': { sign: 1, label: 'Site Power (import +)' },
-  'Device Power': { sign: -1, label: 'Device Power (generation +)' },
+  'Device Power': { sign: 1, label: 'Device Power (generation +)' },
 };
 
 function displayWatts(watts: number | null, sign: number): number | null {
@@ -208,8 +210,8 @@ export function createChartAnnotations(
   const lowerMaxW = timeline?.lower_max_w ?? timeline?.set_max_w ?? null;
   const lowerMaxLabel = timeline?.lower_max_w != null ? timeline.lower_max_label : 'setMaxW';
 
-  // The runner's timeline is import positive: the export/discharge max is negative and the
-  // import/charge max is positive
+  // Control limits on the runner's timeline are import positive: the export/discharge max is
+  // negative and the import/charge max is positive
   if (upperMaxW != null) {
     annotations.push({
       type: 'line',
