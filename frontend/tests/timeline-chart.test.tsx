@@ -107,8 +107,8 @@ describe('convertDataStreamsToChartJs', () => {
           stepped: false,
           dashed: false,
           data: [
-            { watts: 1000, offset: '0s' }, // Device loading 1kW (import positive from the runner)
-            { watts: -3000, offset: '0m20s' }, // Device generating 3kW
+            { watts: -1000, offset: '0s' }, // Device loading 1kW (generation positive from the runner)
+            { watts: 3000, offset: '0m20s' }, // Device generating 3kW
             { watts: 0, offset: '0m40s' },
             { watts: null, offset: '1m0s' },
           ],
@@ -123,6 +123,29 @@ describe('convertDataStreamsToChartJs', () => {
     expect(datasets[0].data.map((p) => p.y)).toEqual([1000, 1000]);
     expect(datasets[1].data.map((p) => p.y)).toEqual([-1000, -1000, 3000, 3000, 0, 0, null, null]);
     expect(Object.is(datasets[1].data[4].y, -0)).toBe(false);
+  });
+
+  it('shows a generating device positive while the site exports', () => {
+    // PV generating ~18kW with ~16kW exported - neither stream is re-signed by its location
+    const datasets = convertDataStreamsToChartJs(
+      [
+        {
+          label: 'Site Power',
+          stepped: false,
+          dashed: false,
+          data: [{ watts: -16063, offset: '0s' }],
+        },
+        {
+          label: 'Device Power',
+          stepped: false,
+          dashed: false,
+          data: [{ watts: 18005, offset: '0s' }],
+        },
+      ],
+      0
+    );
+    expect(datasets[0].data.map((p) => p.y)).toEqual([-16063, -16063]);
+    expect(datasets[1].data.map((p) => p.y)).toEqual([18005, 18005]);
   });
 
   it('colours power streams by their runner label', () => {
